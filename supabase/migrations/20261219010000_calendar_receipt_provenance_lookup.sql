@@ -13,7 +13,7 @@ tasks as materialized (
   select s.* from public.schedules s, owner o
   where s.user_id=o.id and not s.is_done and s.deleted_at is null order by s.id limit 501
 ), accepted as (
-  select s.id, match.receipt_id, s.updated_at
+  select s.id, matched_receipt.receipt_id, s.updated_at
   from tasks s
   cross join owner o
   cross join lateral (
@@ -28,7 +28,7 @@ tasks as materialized (
       )
     order by r.confirmed_revision desc
     limit 1
-  ) match
+  ) matched_receipt
 ), history as materialized (
   -- Return only bounded per-task aggregates, never raw focus-session rows/notes.
   select f.schedule_id, sum(f.duration_sec)::numeric as total_seconds,
