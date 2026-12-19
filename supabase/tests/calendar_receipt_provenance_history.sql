@@ -7,6 +7,7 @@ declare owner_id uuid;
 begin
  select id into owner_id from auth.users order by id limit 1;
  if owner_id is null then raise exception 'Missing test owner'; end if;
+ perform set_config('test.owner',owner_id::text,true);
  insert into public.schedules(id,user_id,title,scheduled_date,scheduled_time,estimated_minutes)
  select md5('receipt-boundary-task-'||g)::uuid,owner_id,'Receipt boundary '||g,
         date '2027-01-01'+(g-1),time '10:00',30
@@ -29,7 +30,7 @@ begin
  join public.schedules s on s.id=md5('receipt-boundary-task-'||g)::uuid;
 end $$;
 set local role authenticated;
-select set_config('request.jwt.claim.sub',(select id::text from auth.users order by id limit 1),true);
+select set_config('request.jwt.claim.sub',current_setting('test.owner'),true);
 do $$
 declare snapshot jsonb; first_task uuid; first_receipt uuid; last_receipt uuid;
 begin
