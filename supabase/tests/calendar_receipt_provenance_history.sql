@@ -1,17 +1,21 @@
 -- Regression: accepted task provenance must survive more than 200 later receipts.
--- Seed the ledger as a privileged fixture to isolate the snapshot's bounded lookup;
--- the production snapshot itself is executed as an authenticated owner below.
+-- Also exercise the partial GIN index with a larger unrelated-owner ledger.
+-- Seed the ledger as a privileged fixture; execute the snapshot as an authenticated owner.
 begin;
 do $$
-declare owner_id uuid;
+declare owner_id uuid; noise_owner uuid;
 begin
  select id into owner_id from auth.users order by id limit 1;
- if owner_id is null then raise exception 'Missing test owner'; end if;
+ select id into noise_owner from auth.users where id<>owner_id order by id limit 1;
+ if owner_id is null or noise_owner is null then raise exception 'Missing test owner fixtures'; end if;
  perform set_config('test.owner',owner_id::text,true);
+ perform set_config('test.noise_owner',noise_owner::text,true);
+
  insert into public.schedules(id,user_id,title,scheduled_date,scheduled_time,estimated_minutes)
  select md5('receipt-boundary-task-'||g)::uuid,owner_id,'Receipt boundary '||g,
         date '2027-01-01'+(g-1),time '10:00',30
  from generate_series(1,201) g;
+
  insert into public.calendar_plan_state(user_id,revision) values(owner_id,201)
  on conflict(user_id) do update set revision=excluded.revision;
  insert into public.calendar_plan_drafts(id,user_id,base_revision,timezone,changes,availability)
@@ -28,7 +32,54 @@ begin
         'confirmed'
  from generate_series(1,201) g
  join public.schedules s on s.id=md5('receipt-boundary-task-'||g)::uuid;
+
+ -- Add 10k unrelated confirmed receipts for another owner so a selective
+ -- JSONB containment lookup has a meaningful index-vs-scan choice.
+ insert into public.calendar_plan_state(user_id,revision) values(noise_owner,10000)
+ on conflict(user_id) do update set revision=excluded.revision;
+ insert into public.calendar_plan_drafts(id,user_id,base_revision,timezone,changes,availability)
+ select md5('receipt-noise-draft-'||g)::uuid,noise_owner,g-1,'America/Toronto','[]'::jsonb,'[]'::jsonb
+ from generate_series(1,10000) g;
+ insert into public.calendar_plan_receipts
+   (id,user_id,draft_id,request_id,confirmed_revision,before_rows,after_rows,status)
+ select md5('receipt-noise-receipt-'||g)::uuid,noise_owner,
+        md5('receipt-noise-draft-'||g)::uuid,
+        md5('receipt-noise-request-'||g)::uuid,g,'[]'::jsonb,
+        jsonb_build_array(jsonb_build_object(
+          'id',md5('receipt-noise-task-'||g)::uuid,'updated_at',statement_timestamp())),
+        'confirmed'
+ from generate_series(1,10000) g;
 end $$;
+
+analyze public.calendar_plan_receipts;
+explain (analyze, buffers)
+select r.id
+from public.calendar_plan_receipts r
+where r.user_id=current_setting('test.owner')::uuid
+  and r.status='confirmed'
+  and r.after_rows @> jsonb_build_array(jsonb_build_object(
+    'id',md5('receipt-boundary-task-1')::uuid
+  ));
+
+-- Deterministically assert that the partial GIN index is planner-eligible.
+set local enable_seqscan=off;
+do $$
+declare plan jsonb; owner_id uuid; first_task uuid;
+begin
+ owner_id:=current_setting('test.owner')::uuid;
+ first_task:=md5('receipt-boundary-task-1')::uuid;
+ execute format(
+   'explain (format json) select r.id from public.calendar_plan_receipts r '||
+   'where r.user_id=%L::uuid and r.status=''confirmed'' and r.after_rows @> %L::jsonb',
+   owner_id,jsonb_build_array(jsonb_build_object('id',first_task))::text
+ ) into plan;
+ if plan::text not like '%calendar_receipts_confirmed_after_rows_gin%' then
+   raise exception 'Receipt provenance query cannot use the confirmed-after_rows GIN index: %',plan;
+ end if;
+ raise notice 'Receipt provenance GIN index eligibility PASS';
+end $$;
+reset enable_seqscan;
+
 set local role authenticated;
 select set_config('request.jwt.claim.sub',current_setting('test.owner'),true);
 do $$
