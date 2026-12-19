@@ -115,22 +115,21 @@ select s.id,matched_receipt.receipt_id,s.updated_at
 from tasks s
 cross join owner o
 cross join lateral (
-  with candidate_receipts as materialized (
-    select r.id,r.user_id,r.confirmed_revision,r.after_rows
+  select candidate.id as receipt_id
+  from (
+    select r.id,r.user_id,r.confirmed_revision
     from public.calendar_plan_receipts r
     where r.status='confirmed'
       and r.after_rows @> jsonb_build_array(jsonb_build_object('id',s.id))
-  )
-  select r.id as receipt_id
-  from candidate_receipts r
-  where r.user_id=o.id
-    and exists (
-      select 1 from jsonb_array_elements(r.after_rows) a
-      where (a->>'id')::uuid=s.id
-        and (a->>'updated_at')::timestamptz=s.updated_at
-    )
-  order by r.confirmed_revision desc
-  limit 1
+      and exists (
+        select 1 from jsonb_array_elements(r.after_rows) a
+        where (a->>'id')::uuid=s.id
+          and (a->>'updated_at')::timestamptz=s.updated_at
+      )
+    order by r.confirmed_revision desc
+    limit 1
+  ) candidate
+  where candidate.user_id=o.id
 ) matched_receipt;
 \echo FULL_LOOKUP_PLAN_END
 
