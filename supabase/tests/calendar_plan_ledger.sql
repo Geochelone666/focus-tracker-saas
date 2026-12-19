@@ -179,7 +179,7 @@ begin
       where b->>'schedule_id'='f3055555-5555-4555-8555-555555555555'
         and b->>'version_id'=second_receipt::text
         and (b->>'expected_updated_at')::timestamptz=
-          (select updated_at from public.schedules where id='f3055555-5555-4555-8555-555555555555'))
+          (select updated_at from public.schedules where id='f3055555-5555-4555-8555-555555555555')) then
     raise exception 'Snapshot lost per-task receipt provenance across multiple confirmations';
   end if;
   perform public.undo_calendar_plan(second_receipt,'f3a33333-3333-4333-8333-333333333333');
