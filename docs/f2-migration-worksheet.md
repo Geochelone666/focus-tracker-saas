@@ -158,11 +158,11 @@ A second read-only query against `supabase_migrations.schema_migrations` returne
 ### What this inventory does and does not establish
 
 - The hosted registry is exactly **17 rows** at this read time. The local directory is **39 SQL files** plus README. The raw count difference is not itself a defect: initial schema files, hand-applied migrations, aliases and missing historical source all need separate treatment.
-- At least three hosted rows have no standalone local migration source identified: trigger execution restriction, scheduler extension setup, and expired-countdown cron setup. They must be recovered from trusted history/backups or reconstructed only as separately reviewed *current-state* migrations, never fabricated as historical originals.
+- The two scheduler/extension rows have operational SQL sources outside `supabase/migrations/` (see the source-location correction below). The historical trigger-ACL row still lacks recovered original migration SQL; the new forward migration reproduces current state but is not historical provenance.
 - Catch-up history is many-to-one: two hosted versions correspond to one local final-state migration. Do not mark either hosted version as a duplicate of the other or use filename equality as proof.
-- The seven Focus V1 hosted aliases listed in the issue and worksheet are now present in the fresh 17-row inventory. They remain aliases until schema/function/policy/index/trigger effects have been compared against a disposable replay.
+- The Focus V1 hosted aliases listed in the worksheet are present in the fresh 17-row inventory. Treat each mapping as semantic until exact historical SQL and object effects are reconciled; the clean candidate replay does not itself prove production registry parity.
 - This inventory is not a migration repair script. Do not use `migration repair`, edit the production registry, run `db push`, or apply candidate SQL to production on the strength of this table.
-- The candidate branch remains 182 commits ahead of main. PR #99 is a large integration candidate, not a small isolated migration-only change. Any future integration must preserve the exact tested SHA and remain behind the existing release gates.
+- The candidate branch is now 187 commits ahead of main. PR #99 is a large integration candidate, not a small isolated migration-only change. Any future integration must preserve the exact tested SHA and remain behind the existing release gates.
 
 ## Exact latest candidate checks — 2026-12-19 07:06 UTC
 
@@ -199,3 +199,15 @@ This proves scheduler SQL invocations succeeded, not that the mobile HTTP dispat
 Repository history/branch inspection did not recover the exact original SQL for hosted registry row `20261023213717_restrict_push_device_trigger_execution`. The candidate now adds a new, idempotent forward migration `20261219000000_restrict_push_device_trigger_execution.sql` to reproduce the **observed current ACL state** on a clean replay: revoke direct EXECUTE from PUBLIC/anon/authenticated; retain postgres/service_role; leave the trigger installed. A dedicated SQL regression checks both browser-role denial and trigger existence. This is deliberately a new forward migration and is not represented as byte-identical provenance for the historical hosted row. The original row remains separately classified as historical source not recovered.
 
 This migration must pass the exact candidate PostgreSQL 17 replay before it is treated as tested. No production SQL was executed.
+
+
+## Latest exact-SHA verification — 2026-12-19 07:50 UTC
+
+- Candidate: `release/f2-candidate@55505ca694c924b090dcab67cc122292868aa899`.
+- The candidate tree contains **40 numbered/local SQL migration files**, counted directly from GitHub's directory listing; this is 15 more than the 25 files in main at the current comparison baseline.
+- GitHub Actions run [50460792914](https://github.com/Geochelone666/focus-tracker-saas/actions/runs/50460792914) completed successfully on this exact SHA: `ci`, `mobile`, `postgres-calendar`, and Chromium `e2e` all PASS.
+- The PostgreSQL job log explicitly records application of `20261219000000_restrict_push_device_trigger_execution.sql` and the marker `PostgreSQL push-device trigger ACL and authenticated registration-cap regression passed`. This closes the wiring gap where the SQL test file previously existed but was not invoked by the harness.
+- GitHub commit status is green. Vercel's commit status reports the Preview deployment completed; the Vercel Preview Comments check reports no unresolved feedback. The experimental Smart Calendar route remains default-off and must not be enabled against the production-linked Supabase environment.
+- The connected Focus Supabase project is ACTIVE_HEALTHY on PostgreSQL 17.6.1, with the same complete 17-row remote migration registry. No development branch currently exists. The quoted branch compute cost is USD 0.01344/hour; no branch was created because explicit approval is required for this nonzero recurring charge.
+- **Still blocked:** historical 17-row-to-40-file provenance/schema-effect reconciliation, disposable hosted branch rehearsal, and real hosted two-GoTrue-owner acceptance. The successful CI replay is a clean disposable PostgreSQL replay with fixture identities, not proof of hosted parity.
+- No production `db push`, migration repair, registry edit, SQL DDL, data mutation, or deployment was performed.
