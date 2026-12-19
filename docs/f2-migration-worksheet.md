@@ -129,3 +129,41 @@ In addition to the 17-row registry and catalog inventory above, read-only `pg_ge
 - **Intentional public API:** `integration_api` being executable by `anon` is expected for the bearer-token integration endpoint, but the SECURITY DEFINER boundary must remain narrow. The live body currently uses owner-scoped token lookup and strict operation allow-listing. Keep the advisor warning documented until a security reviewer explicitly accepts this design or the API is moved behind an authenticated server boundary.
 - **No registry or schema changes:** these observations are evidence only. Do not synthesize historical SQL or edit hosted migration versions from observed effects. Recovery still requires source provenance, disposable replay, definition/ACL/trigger/cron comparison and separately reviewed authorization.
 
+
+
+## Fresh complete hosted registry snapshot — 2026-12-19 07:10 UTC
+
+A second read-only query against `supabase_migrations.schema_migrations` returned all 17 hosted rows (version and name only). This supersedes the earlier statement that the other 11 remote rows were unknown. It does **not** prove SQL equivalence; object-definition evidence is tracked separately above.
+
+| Hosted version | Hosted name | Local source candidate | Evidence grade |
+|---|---|---|---|
+| `20260930003353` | `enforce_session_skill_ownership` | `20260930002658_enforce_session_skill_ownership.sql` | **Confirmed semantic alias** by name and previously documented history; exact SQL hash comparison still required. |
+| `20261023213717` | `restrict_push_device_trigger_execution` | No standalone local file; related function/trigger is defined in `20261023010000_mobile_push.sql` | **Remote-only registry row**; live ACL was inspected and matches the intended restriction, but original migration SQL/source is missing. |
+| `20261023214723` | `enable_mobile_push_scheduler_extensions` | No standalone local file identified | **Remote-only registry row**; hosted pg_cron/pg_net extensions are installed, but extension creation provenance and exact SQL remain missing. |
+| `20261024042728` | `widen_mobile_reminder_catchup_window` | `20261024010000_push_catchup_window.sql` | **Semantic candidate**; hosted claim function body matches the final catch-up behavior, not a byte-identical one-to-one source mapping. |
+| `20261024042740` | `align_mobile_push_delivery_catchup` | `20261024010000_push_catchup_window.sql` | **Semantic candidate**; hosted delivery-check body matches the final catch-up behavior. Two hosted revisions are represented by one local final-state migration. |
+| `20261024050644` | `optimize_push_delivery_index_and_device_rls` | `20261024020000_push_policy_and_index.sql` | **Semantic candidate** based on matching index/RLS effects; exact hosted SQL and complete object diff still required. |
+| `20261024052120` | `revoke_public_auth_trigger_execution` | `20261024030000_lock_down_auth_trigger.sql` | **Strong semantic match**; hosted trigger function ACL is restricted to postgres/service_role. |
+| `20261025044752` | `focus_v1_20261025000000_state` | `20261025000000_focus_state.sql` | **Documented alias** in Issue #55; still requires definition-level replay comparison. |
+| `20261025044805` | `focus_v1_20261025010000_cycles` | `20261025010000_focus_cycles.sql` | **Documented alias** in Issue #55; still requires definition-level replay comparison. |
+| `20261025044816` | `focus_v1_20261025020000_time_blocks` | `20261025020000_time_blocks.sql` | **Documented alias** in Issue #55; still requires definition-level replay comparison. |
+| `20261025044829` | `focus_v1_20261025030000_planned_actual` | `20261025030000_planned_actual.sql` | **Documented alias** in Issue #55; still requires definition-level replay comparison. |
+| `20261025045528` | `focus_v1_20261025040000_remove_duplicate_schedule_index` | `20261025040000_remove_duplicate_schedule_index.sql` | **Documented alias** in Issue #55; still requires definition-level replay comparison. |
+| `20261025114225` | `focus_v1_20261025050000_cache_auth_identity_rls` | `20261025050000_cache_auth_identity_in_owner_rls.sql` | **Documented alias** in Issue #55; filename suffix differs from hosted name, verify exact SQL effect. |
+| `20261025144255` | `focus_v1_20261025060000_validate_ai_schedule_wall_times` | `20261025060000_validate_ai_schedule_wall_times.sql` | **Documented alias** in prior worksheet; exact SQL hash and function/trigger effects still required. |
+| `20261026000707` | `focus_v1_20261025070000_background_focus_completion` | `20261025070000_background_focus_completion.sql` | **Documented alias** in prior worksheet; live function body and ACL were independently inspected. |
+| `20261026000726` | `enable_focus_expired_countdown_cron` | No standalone local file identified | **Remote-only registry row**; active cron job and target function were independently inspected, but creation SQL/source is missing. |
+| `20261026002137` | `focus_v1_20261025080000_ai_deadlines_and_skills` | `20261025080000_ai_deadlines_and_skills.sql` | **Documented alias** in prior worksheet; live integration_api definition and ACL were independently inspected. |
+
+### What this inventory does and does not establish
+
+- The hosted registry is exactly **17 rows** at this read time. The local directory is **39 SQL files** plus README. The raw count difference is not itself a defect: initial schema files, hand-applied migrations, aliases and missing historical source all need separate treatment.
+- At least three hosted rows have no standalone local migration source identified: trigger execution restriction, scheduler extension setup, and expired-countdown cron setup. They must be recovered from trusted history/backups or reconstructed only as separately reviewed *current-state* migrations, never fabricated as historical originals.
+- Catch-up history is many-to-one: two hosted versions correspond to one local final-state migration. Do not mark either hosted version as a duplicate of the other or use filename equality as proof.
+- The seven Focus V1 hosted aliases listed in the issue and worksheet are now present in the fresh 17-row inventory. They remain aliases until schema/function/policy/index/trigger effects have been compared against a disposable replay.
+- This inventory is not a migration repair script. Do not use `migration repair`, edit the production registry, run `db push`, or apply candidate SQL to production on the strength of this table.
+- The candidate branch remains 182 commits ahead of main. PR #99 is a large integration candidate, not a small isolated migration-only change. Any future integration must preserve the exact tested SHA and remain behind the existing release gates.
+
+## Exact latest candidate checks — 2026-12-19 07:06 UTC
+
+Candidate `553cf811e67f8a50172a59ce6c5175e45d5f5bdf` completed workflow run [50457945350](https://github.com/Geochelone666/focus-tracker-saas/actions/runs/50457945350). Exact-SHA checks: `ci`, `mobile`, `postgres-calendar`, `e2e`, and Vercel Preview Comments all concluded `success`. This validates CI and the current Preview feedback check only; it does not satisfy the independent Issue #74 contract review, hosted two-GoTrue-user acceptance, migration provenance/replay, or production release authorization.
