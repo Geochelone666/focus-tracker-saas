@@ -17,6 +17,10 @@ function sql(source,extra={}) {
 function sqlFile(file){
   const r=spawnSync('psql',[...args,'-f',file],{encoding:'utf8',env,timeout:120000});
   if(r.status!==0)throw Error(file+': '+r.stderr+'\n'+r.stdout);
+  if(file.endsWith('calendar_receipt_provenance_history.sql')){
+    console.log('Receipt provenance PostgreSQL EXPLAIN evidence:\n'+r.stdout);
+    if(r.stderr.trim())console.log(r.stderr);
+  }
 }
 const owner='00000000-0000-4000-8000-000000000001';
 const other='00000000-0000-4000-8000-000000000002';
