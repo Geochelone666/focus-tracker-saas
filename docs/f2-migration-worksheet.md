@@ -162,7 +162,7 @@ A second read-only query against `supabase_migrations.schema_migrations` returne
 - Catch-up history is many-to-one: two hosted versions correspond to one local final-state migration. Do not mark either hosted version as a duplicate of the other or use filename equality as proof.
 - The Focus V1 hosted aliases listed in the worksheet are present in the fresh 17-row inventory. Treat each mapping as semantic until exact historical SQL and object effects are reconciled; the clean candidate replay does not itself prove production registry parity.
 - This inventory is not a migration repair script. Do not use `migration repair`, edit the production registry, run `db push`, or apply candidate SQL to production on the strength of this table.
-- The candidate branch is now 187 commits ahead of main. PR #99 is a large integration candidate, not a small isolated migration-only change. Any future integration must preserve the exact tested SHA and remain behind the existing release gates.
+- The candidate branch is now 188 commits ahead of main. PR #99 is a large integration candidate, not a small isolated migration-only change. Any future integration must preserve the exact tested SHA and remain behind the existing release gates.
 
 ## Exact latest candidate checks — 2026-12-19 07:06 UTC
 
@@ -201,13 +201,13 @@ Repository history/branch inspection did not recover the exact original SQL for 
 This migration must pass the exact candidate PostgreSQL 17 replay before it is treated as tested. No production SQL was executed.
 
 
-## Latest exact-SHA verification — 2026-12-19 07:50 UTC
+## Latest exact-SHA verification — 2026-12-19 07:53 UTC
 
-- Candidate: `release/f2-candidate@55505ca694c924b090dcab67cc122292868aa899`.
-- The candidate tree contains **40 numbered/local SQL migration files**, counted directly from GitHub's directory listing; this is 15 more than the 25 files in main at the current comparison baseline.
-- GitHub Actions run [50460792914](https://github.com/Geochelone666/focus-tracker-saas/actions/runs/50460792914) completed successfully on this exact SHA: `ci`, `mobile`, `postgres-calendar`, and Chromium `e2e` all PASS.
-- The PostgreSQL job log explicitly records application of `20261219000000_restrict_push_device_trigger_execution.sql` and the marker `PostgreSQL push-device trigger ACL and authenticated registration-cap regression passed`. This closes the wiring gap where the SQL test file previously existed but was not invoked by the harness.
-- GitHub commit status is green. Vercel's commit status reports the Preview deployment completed; the Vercel Preview Comments check reports no unresolved feedback. The experimental Smart Calendar route remains default-off and must not be enabled against the production-linked Supabase environment.
-- The connected Focus Supabase project is ACTIVE_HEALTHY on PostgreSQL 17.6.1, with the same complete 17-row remote migration registry. No development branch currently exists. The quoted branch compute cost is USD 0.01344/hour; no branch was created because explicit approval is required for this nonzero recurring charge.
-- **Still blocked:** historical 17-row-to-40-file provenance/schema-effect reconciliation, disposable hosted branch rehearsal, and real hosted two-GoTrue-owner acceptance. The successful CI replay is a clean disposable PostgreSQL replay with fixture identities, not proof of hosted parity.
-- No production `db push`, migration repair, registry edit, SQL DDL, data mutation, or deployment was performed.
+- Candidate: `release/f2-candidate@34b60424f467d834bff4ec2cdaf70f8cd902b73e`; PR #99 is 188 commits ahead of main and 0 behind.
+- The candidate tree contains **40 local SQL migration files**, counted directly from the GitHub directory listing; 15 are additive relative to the 25-file main baseline.
+- Exact-SHA GitHub Actions run [50461916604](https://github.com/Geochelone666/focus-tracker-saas/actions/runs/50461916604) completed successfully: `ci`, `mobile`, `postgres-calendar`, and Chromium `e2e` all PASS.
+- The PostgreSQL job replayed the candidate migrations on disposable PostgreSQL 17 and passed the real two-connection concurrency/rollback suite. The new push-device ACL/10-device-cap SQL test is explicitly invoked and logged as PASS.
+- GitHub commit status is green. Vercel reports the Preview deployment completed; the Vercel Preview Comments check reports no unresolved feedback. Smart Calendar remains default-off and is not enabled against the production-linked Supabase project.
+- The connected Focus Supabase project is ACTIVE_HEALTHY on PostgreSQL 17.6.1 with 17 hosted migration registry rows. No development branch exists. The current branch quote is USD $0.01344/hour; no branch was created because this nonzero recurring charge requires explicit approval.
+- **Still blocked:** historical mapping and object-effect reconciliation between 17 hosted registry rows and 40 local files; a disposable hosted reconciliation rehearsal; and real hosted two-GoTrue-owner acceptance. The green CI replay uses fixture identities and does not prove hosted registry parity or hosted GoTrue behavior.
+- No production `db push`, migration repair, registry edit, SQL DDL, data mutation, feature-flag change, or deployment was performed.
