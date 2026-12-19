@@ -184,3 +184,14 @@ remain unavailable in the hosted project. The candidate's additive migrations
 must not be applied until the complete registry mapping, schema-effect review
 and disposable reconciliation rehearsal are approved. No migration repair,
 SQL DDL, production write or deployment was performed during this inspection.
+
+
+## Fresh hosted migration reconciliation — 2026-12-19
+
+The connected Supabase project was read directly. Its complete migration registry contains 17 rows; the integrated candidate has 39 local migration files (14 additions relative to main). The full 17-row mapping and object-level observations are recorded in [the refreshed migration worksheet](f2-migration-worksheet.md). This replaces the older November statement that live registry metadata was unavailable.
+
+The key release finding is now concrete: the hosted schema contains the legacy Focus V1, integration and mobile-push surfaces, but it does **not** contain the 14 candidate-only migrations for Smart Calendar batch/ledger/confirm/undo, write serialization, preview snapshots, locks, execution recovery, persisted work hours, account export, monotonic revisions or privacy connection revocation. The queried RPCs, tables and columns are absent. The existing `schedule_revision` function is still timestamp-only, not the monotonic candidate implementation. Do not expose the new application workflows against this hosted schema and do not apply migrations until reconciliation and independent two-user acceptance pass.
+
+The registry also includes three rows with no standalone local migration file (`restrict_push_device_trigger_execution`, `enable_mobile_push_scheduler_extensions`, and `enable_focus_expired_countdown_cron`), plus two catch-up rows that may have been folded into one committed migration. Conversely, foundational, AI-integration and mobile-push local files have live effects but no exact registry row provenance. Treat this as migration-history drift requiring a disposable rehearsal, not evidence that all old SQL must be replayed.
+
+The read-only audit observed 11 public relations, 117 columns, 75 constraints, 29 indexes, 20 policies, 21 public routines and 6 non-internal triggers. It also verified the two existing cron jobs and `pg_cron` / `pg_net` extensions. No user data was read, and no production DDL, registry repair, deployment or writes were performed.
