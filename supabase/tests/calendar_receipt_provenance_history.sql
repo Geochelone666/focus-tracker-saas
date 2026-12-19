@@ -2,7 +2,7 @@
 -- Also exercise the partial GIN index with a larger unrelated-owner ledger.
 -- Seed the ledger as a privileged fixture; execute the snapshot as an authenticated owner.
 begin;
-do $$
+do $fixture$
 declare owner_id uuid; noise_owner uuid;
 begin
  select id into owner_id from auth.users order by id limit 1;
@@ -67,7 +67,7 @@ begin
           'id',md5('receipt-same-owner-noise-task-'||g)::uuid,'updated_at',statement_timestamp())),
         'confirmed'
  from generate_series(1,10000) g;
-end $;
+end $fixture$;
 
 analyze public.calendar_plan_receipts;
 explain (analyze, buffers)
