@@ -37,6 +37,8 @@ for(const f of readdirSync(dir).filter(x=>x.endsWith('.sql')).sort()){
   console.log('Migrated',f);
 }
 sql("insert into auth.users(id,email) values('"+owner+"','owner@ci.invalid'),('"+other+"','other@ci.invalid');");
+sqlFile(resolve('supabase/tests/push_trigger_privileges.sql'));
+console.log('PostgreSQL push-device trigger ACL and authenticated registration-cap regression passed');
 sqlFile(resolve('supabase/tests/time_blocks.sql'));
 sqlFile(resolve('supabase/tests/privacy_access_controls.sql'));
 sqlFile(resolve('supabase/tests/account_deletion.sql'));
