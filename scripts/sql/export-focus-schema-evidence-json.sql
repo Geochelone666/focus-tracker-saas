@@ -56,6 +56,14 @@ with relations as (
   from pg_catalog.pg_proc p
   join pg_catalog.pg_namespace n on n.oid=p.pronamespace
   where n.nspname in ('public','focus_internal') and p.prokind in ('f','p')
+    and not exists (
+      select 1 from pg_catalog.pg_depend d
+      join pg_catalog.pg_extension e on e.oid=d.refobjid
+      where d.classid='pg_catalog.pg_proc'::regclass
+        and d.objid=p.oid
+        and d.refclassid='pg_catalog.pg_extension'::regclass
+        and d.deptype='e'
+    )
   union all
   select 'table_access',r.schema_name,r.object_name,roles.role_name,
     jsonb_build_object(
