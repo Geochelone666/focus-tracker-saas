@@ -175,3 +175,50 @@ jobs:
           name: f2-candidate-schema-evidence
           path: test-artifacts/focus-schema-evidence.json
           if-no-files-found: error
+
+  # Reproduce the pre-F2 main baseline separately from the expanded candidate schema.
+  postgres-main-baseline:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: focus_main_baseline_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d focus_main_baseline_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGDATABASE: focus_main_baseline_ci
+      PGPASSWORD: test-only-password
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout main migration baseline
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main-baseline
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-client
+      - name: Replay main migrations and export sanitized schema evidence
+        run: node scripts/postgres-main-schema-evidence.mjs main-baseline/supabase/migrations
+      - name: Upload main-baseline schema evidence
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: f2-main-schema-evidence
+          path: test-artifacts/f2-main-schema-evidence.json
+          if-no-files-found: error
