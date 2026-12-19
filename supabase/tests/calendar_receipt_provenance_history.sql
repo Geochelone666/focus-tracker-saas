@@ -1,5 +1,5 @@
 -- Regression: accepted task provenance must survive more than 200 later receipts.
--- Also exercise the partial GIN index with a larger unrelated-owner ledger.
+-- Exercise one-pass receipt expansion with large same-owner and unrelated-owner ledgers.
 -- Seed the ledger as a privileged fixture; execute the snapshot as an authenticated owner.
 begin;
 do $fixture$
@@ -33,8 +33,8 @@ begin
  from generate_series(1,201) g
  join public.schedules s on s.id=md5('receipt-boundary-task-'||g)::uuid;
 
- -- Add 10k unrelated confirmed receipts for another owner so a selective
- -- JSONB containment lookup has a meaningful index-vs-scan choice.
+ -- Add 10k unrelated confirmed receipts for another owner to verify the owner-scoped
+ -- receipt_items CTE excludes cross-owner history.
  insert into public.calendar_plan_state(user_id,revision) values(noise_owner,10000)
  on conflict(user_id) do update set revision=excluded.revision;
  insert into public.calendar_plan_drafts(id,user_id,base_revision,timezone,changes,availability)
@@ -77,7 +77,7 @@ select set_config('request.jwt.claim.sub',current_setting('test.owner'),true);
 -- Explain the exact one-pass receipt expansion + task join used by
 -- calendar_preview_snapshot. The receipt ledger scan must happen once, not
 -- once per task.
-\echo FULL_LOOKUP_PLAN_BEGIN
+select 'FULL_LOOKUP_PLAN_BEGIN'::text;
 explain (analyze, buffers)
 with owner as (select auth.uid() as id),
 tasks as materialized (
@@ -105,7 +105,7 @@ accepted as (
   group by s.id,s.updated_at
 )
 select * from accepted;
-\echo FULL_LOOKUP_PLAN_END
+select 'FULL_LOOKUP_PLAN_END'::text;
 
 do $snap$
 declare snapshot jsonb; first_task uuid; first_receipt uuid; last_receipt uuid;
