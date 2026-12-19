@@ -235,7 +235,7 @@ A deterministic, sanitized catalog export was run against the hosted Focus proje
 | Table ACL records | 33 | 33 | Exact fingerprint match |
 | Triggers | 7 | 7 | Exact fingerprint match |
 | Relations | 12 | 12 | One platform-fixture difference |
-| Application routines | 21 | 21 | Same routine set; review below |
+| Application routines | 22 | 22 | Same application routine set after excluding extension-owned functions; review below |
 | Extensions | 2 | 8 | Platform/operational extension differences |
 
 The six exact fingerprint matches cover the public application schema's columns, constraints, indexes, RLS policy definitions, anon/authenticated/service-role table grants, and trigger definitions.
