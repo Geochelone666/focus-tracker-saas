@@ -92,7 +92,7 @@ begin
     jsonb_build_array(jsonb_build_object('id','f3011111-1111-4111-8111-111111111111',
       'expected_updated_at',stamp,'start_at','2027-11-07T05:30:00Z',
       'end_at','2027-11-07T06:00:00Z')),
-    '[{"start_at":"2027-11-07T04:00:00Z","end_at":"2027-11-07T08:00:00Z"}]',6);
+    '[{"start_at":"2027-11-07T04:00:00Z","end_at":"2027-11-07T08:00:00Z"}]',4);
   begin
     perform public.confirm_calendar_draft(draft_id,'f3777777-7777-4777-8777-777777777777');
     raise exception 'Earlier DST fold was silently accepted';
