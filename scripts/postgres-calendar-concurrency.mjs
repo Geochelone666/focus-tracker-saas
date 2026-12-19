@@ -267,4 +267,6 @@ const afterRollback=sql("select coalesce(jsonb_agg(jsonb_build_object('id',id,'u
 assert.equal(afterRollback,beforeRollback,'Rollback must preserve all existing task rows');
 assert.equal(sql("select count(*) from pg_proc where oid=to_regprocedure('public.confirm_calendar_draft(uuid,uuid)');"),'0');
 assert.equal(sql("select count(*) from pg_proc where oid=to_regprocedure('public.apply_schedule_batch(jsonb)');"),'1');
+assert.equal(sql("select count(*) from pg_proc where oid=to_regprocedure('public.calendar_owner_statement_write_gate()');"),'0');
+assert.equal(sql("select count(*) from pg_trigger where tgname='calendar_schedule_statement_write_gate' and not tgisinternal;"),'0');
 console.log('PostgreSQL rollback: F2-B03 objects removed, F2-B02 RPC and task data preserved');
