@@ -55,25 +55,25 @@ This section supersedes the earlier worksheet statement that no live metadata wa
 
 | Hosted version | Hosted name | Candidate local relationship | Live evidence / disposition |
 |---|---|---|---|
-| `20260930003353` | `enforce_session_skill_ownership` | probable alias of `20260930002658_enforce_session_skill_ownership.sql` | Owner policy effects exist; local/remote version mismatch remains. |
+| `20260930003353` | `enforce_session_skill_ownership` | confirmed effect mapping to `20260930002658_enforce_session_skill_ownership.sql` | Hosted owner-policy fingerprint matches the PostgreSQL main replay; only the historical version identifier differs. |
 | `20261023213717` | `restrict_push_device_trigger_execution` | no same-purpose standalone migration file | `limit_push_devices` is SECURITY DEFINER and executable only by postgres/service_role; effect present, source migration absent locally. |
 | `20261023214723` | `enable_mobile_push_scheduler_extensions` | no same-purpose standalone migration file | `pg_cron` 1.6.4 and `pg_net` 0.19.5 installed; mobile dispatch cron job exists. |
 | `20261024042728` | `widen_mobile_reminder_catchup_window` | confirmed effect mapping to `20261024010000_push_catchup_window.sql` | `claim_push_reminders(timestamptz,integer)` definition hash exactly matches the hosted function (`42bcb7a662e1ac672fcde2db84a5a1d4`). |
 | `20261024042740` | `align_mobile_push_delivery_catchup` | confirmed effect mapping to `20261024010000_push_catchup_window.sql` | `check_push_delivery(uuid,uuid,timestamptz)` definition hash exactly matches the hosted function (`e54cb480278ef9af3351d16308eca0eb`). |
-| `20261024050644` | `optimize_push_delivery_index_and_device_rls` | probable alias of `20261024020000_push_policy_and_index.sql` | `push_deliveries_schedule_idx` exists; push-device owner policy/indexes exist. |
-| `20261024052120` | `revoke_public_auth_trigger_execution` | probable alias of `20261024030000_lock_down_auth_trigger.sql` | `handle_new_user` EXECUTE ACL is postgres/service_role only. |
-| `20261025044752` | `focus_v1_20261025000000_state` | alias of `20261025000000_focus_state.sql` | Focus state columns and guard routine/trigger exist. |
-| `20261025044805` | `focus_v1_20261025010000_cycles` | alias of `20261025010000_focus_cycles.sql` | Cycle and break columns exist. |
-| `20261025044816` | `focus_v1_20261025020000_time_blocks` | alias of `20261025020000_time_blocks.sql` | `deadline`, `deferral_count`, `mutate_schedule` and DST guard exist. |
-| `20261025044829` | `focus_v1_20261025030000_planned_actual` | alias of `20261025030000_planned_actual.sql` | `focus_segments` table, RLS policy, indexes and interval recorder exist. |
-| `20261025045528` | `focus_v1_20261025040000_remove_duplicate_schedule_index` | alias of `20261025040000_remove_duplicate_schedule_index.sql` | Redundant index is absent; original schedule owner/date index remains. |
-| `20261025114225` | `focus_v1_20261025050000_cache_auth_identity_rls` | alias of `20261025050000_cache_auth_identity_in_owner_rls.sql` | Owner policies exist with cached auth identity; policy semantics still require full comparison. |
-| `20261025144255` | `focus_v1_20261025060000_validate_ai_schedule_wall_times` | alias of `20261025060000_validate_ai_schedule_wall_times.sql` | `integration_api` contains profile-timezone wall-time validation and deadline/skill operations. |
-| `20261026000707` | `focus_v1_20261025070000_background_focus_completion` | alias of `20261025070000_background_focus_completion.sql` | `focus_internal.complete_expired_countdowns` exists; countdown cron job exists. |
+| `20261024050644` | `optimize_push_delivery_index_and_device_rls` | confirmed effect mapping to `20261024020000_push_policy_and_index.sql` | `push_deliveries_schedule_idx`, push-device indexes and owner policy are included in exact index/policy fingerprints. |
+| `20261024052120` | `revoke_public_auth_trigger_execution` | confirmed effect mapping to `20261024030000_lock_down_auth_trigger.sql` | `handle_new_user` EXECUTE ACL matches (anon/authenticated denied; service_role allowed) and the auth trigger is present. |
+| `20261025044752` | `focus_v1_20261025000000_state` | confirmed effect mapping to `20261025000000_focus_state.sql` | Focus state columns, constraints, guard routine and trigger match the hosted catalog export. |
+| `20261025044805` | `focus_v1_20261025010000_cycles` | confirmed effect mapping to `20261025010000_focus_cycles.sql` | Cycle/break columns and constraints match the hosted catalog export. |
+| `20261025044816` | `focus_v1_20261025020000_time_blocks` | confirmed effect mapping to `20261025020000_time_blocks.sql` | Time-block columns, constraints and mutation/DST behavior are present in the matched main baseline. |
+| `20261025044829` | `focus_v1_20261025030000_planned_actual` | confirmed effect mapping to `20261025030000_planned_actual.sql` | `focus_segments`, its RLS policy/indexes and interval-recorder trigger are present in the matched catalog. |
+| `20261025045528` | `focus_v1_20261025040000_remove_duplicate_schedule_index` | confirmed effect mapping to `20261025040000_remove_duplicate_schedule_index.sql` | Index fingerprint confirms the redundant index is absent and the owner/date index remains. |
+| `20261025114225` | `focus_v1_20261025050000_cache_auth_identity_rls` | confirmed effect mapping to `20261025050000_cache_auth_identity_in_owner_rls.sql` | Full RLS policy fingerprint matches the hosted policy definitions. |
+| `20261025144255` | `focus_v1_20261025060000_validate_ai_schedule_wall_times` | confirmed effect mapping to `20261025060000_validate_ai_schedule_wall_times.sql` | `integration_api` definition hash and execute ACL match the hosted routine. |
+| `20261026000707` | `focus_v1_20261025070000_background_focus_completion` | confirmed effect mapping to `20261025070000_background_focus_completion.sql` | `focus_internal.complete_expired_countdowns` definition hash and restricted schema/function ACL match; countdown cron registration is in the separate operational script. |
 | `20261026000726` | `enable_focus_expired_countdown_cron` | no matching local migration file | `focus-expired-countdowns` cron job is installed and invokes the internal completion routine. |
-| `20261026002137` | `focus_v1_20261025080000_ai_deadlines_and_skills` | alias of `20261025080000_ai_deadlines_and_skills.sql` | `integration_api` supports `list_skills` and `deadline` fields; live function body matches candidate behavior. |
+| `20261026002137` | `focus_v1_20261025080000_ai_deadlines_and_skills` | confirmed effect mapping to `20261025080000_ai_deadlines_and_skills.sql` | `integration_api` definition hash matches the hosted function; the operation set includes skills and deadline fields. |
 
-The table distinguishes a probable semantic alias from proof of identical SQL bytes. In particular, the two catch-up registry rows do not have a defensible one-to-one mapping to the single committed catch-up file, and three hosted records have no corresponding standalone local migration file. These are still reconciliation findings, not permission to rewrite the registry.
+The table distinguishes confirmed current-effect mappings from proof of identical historical SQL bytes. The two catch-up registry rows map many-to-one to the single committed catch-up file; two scheduler rows map to operational SQL outside the numbered migration directory; the trigger-ACL row is reproduced by a new forward migration but its original source remains unrecovered. These are reconciliation findings, not permission to rewrite the registry.
 
 ### Local files whose effects are present but whose registry provenance is unresolved
 
