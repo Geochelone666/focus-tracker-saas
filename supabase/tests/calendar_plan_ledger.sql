@@ -92,7 +92,7 @@ begin
     jsonb_build_array(jsonb_build_object('id','f3011111-1111-4111-8111-111111111111',
       'expected_updated_at',stamp,'start_at','2027-11-07T05:30:00Z',
       'end_at','2027-11-07T06:00:00Z')),
-    '[{"start_at":"2027-11-07T04:00:00Z","end_at":"2027-11-07T08:00:00Z"}]',4);
+    '[{"start_at":"2027-11-07T04:00:00Z","end_at":"2027-11-07T08:00:00Z"}]',6);
   begin
     perform public.confirm_calendar_draft(draft_id,'f3777777-7777-4777-8777-777777777777');
     raise exception 'Earlier DST fold was silently accepted';
@@ -141,5 +141,51 @@ begin
     raise exception 'Foreign draft was confirmed';
   exception when insufficient_privilege then null; end;
   perform set_config('request.jwt.claim.sub',current_setting('test.owner'),true);
-end $$;
+end $;
+do $
+declare
+  stamp timestamptz;
+  draft_id uuid;
+  first_receipt uuid;
+  second_receipt uuid;
+  snapshot jsonb;
+begin
+  insert into public.schedules(id,user_id,title,estimated_minutes)
+  values
+   ('f3044444-4444-4444-8444-444444444444',current_setting('test.owner')::uuid,'Provenance one',30),
+   ('f3055555-5555-4555-8555-555555555555',current_setting('test.owner')::uuid,'Provenance two',30);
+  select updated_at into stamp from public.schedules where id='f3044444-4444-4444-8444-444444444444';
+  draft_id:=public.stage_calendar_draft(
+    jsonb_build_array(jsonb_build_object('id','f3044444-4444-4444-8444-444444444444',
+      'expected_updated_at',stamp,'start_at','2027-06-17T17:00:00Z','end_at','2027-06-17T17:30:00Z')),
+    '[{"start_at":"2027-06-17T16:00:00Z","end_at":"2027-06-17T21:00:00Z"}]',4);
+  first_receipt:=(public.confirm_calendar_draft(draft_id,'f3a11111-1111-4111-8111-111111111111')->>'receipt_id')::uuid;
+  select updated_at into stamp from public.schedules where id='f3055555-5555-4555-8555-555555555555';
+  draft_id:=public.stage_calendar_draft(
+    jsonb_build_array(jsonb_build_object('id','f3055555-5555-4555-8555-555555555555',
+      'expected_updated_at',stamp,'start_at','2027-06-17T18:30:00Z','end_at','2027-06-17T19:00:00Z')),
+    '[{"start_at":"2027-06-17T16:00:00Z","end_at":"2027-06-17T21:00:00Z"}]',7);
+  second_receipt:=(public.confirm_calendar_draft(draft_id,'f3a22222-2222-4222-8222-222222222222')->>'receipt_id')::uuid;
+  snapshot:=public.calendar_preview_snapshot();
+  if snapshot->>'version_id'<>second_receipt::text
+    or not (snapshot->'accepted_version_ids' @> jsonb_build_array(first_receipt::text))
+    or not (snapshot->'accepted_version_ids' @> jsonb_build_array(second_receipt::text))
+    or not (snapshot->'accepted_blocks' @> jsonb_build_array(jsonb_build_object(
+      'schedule_id','f3044444-4444-4444-8444-444444444444',
+      'version_id',first_receipt::text,'expected_updated_at',
+      (select updated_at::text from public.schedules where id='f3044444-4444-4444-8444-444444444444'))))
+    or not (snapshot->'accepted_blocks' @> jsonb_build_array(jsonb_build_object(
+      'schedule_id','f3055555-5555-4555-8555-555555555555',
+      'version_id',second_receipt::text,'expected_updated_at',
+      (select updated_at::text from public.schedules where id='f3055555-5555-4555-8555-555555555555')))) then
+    raise exception 'Snapshot lost per-task receipt provenance across multiple confirmations';
+  end if;
+  perform public.undo_calendar_plan(second_receipt,'f3a33333-3333-4333-8333-333333333333');
+  snapshot:=public.calendar_preview_snapshot();
+  if snapshot->'accepted_blocks' @> jsonb_build_array(jsonb_build_object('schedule_id','f3055555-5555-4555-8555-555555555555'))
+    or not (snapshot->'accepted_blocks' @> jsonb_build_array(jsonb_build_object('schedule_id','f3044444-4444-4444-8444-444444444444','version_id',first_receipt::text)))
+    or snapshot->>'version_id'<>second_receipt::text then
+    raise exception 'Undo did not preserve older accepted task provenance or latest mutation token';
+  end if;
+end $;
 rollback;

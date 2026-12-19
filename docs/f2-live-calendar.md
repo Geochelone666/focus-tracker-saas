@@ -14,14 +14,21 @@ production flag or hosted schema was changed by this work.
   It returns at most 501 open tasks; the adapter refuses more than 500 instead
   of silently ignoring obstacles. Reads of receipt history stop at 200 entries.
 - Only unchanged task revisions backed by confirmed receipts count as accepted
-  scheduler placements. Older history outside the bounded lookup, manually
-  changed tasks and manually timed tasks are conservatively fixed. The latest
-  receipt UUID labels the assembled snapshot; individual acceptance evidence
-  remains in stored receipts. The bigint CAS revision is a separate string.
+  scheduler placements. The global latest-receipt UUID is a concurrency token,
+  not the provenance ID for every accepted task. The snapshot returns each
+  accepted task's own receipt ID and exact task revision, plus the bounded set
+  of receipt IDs that currently own accepted placements. Undo marks its receipt
+  undone and increments the monotonic bigint CAS revision; older unaffected
+  accepted placements retain their own receipt provenance. Older history outside
+  the bounded lookup, manually changed tasks and manually timed tasks are
+  conservatively fixed.
 - The user chooses 1–14 days and explicit daily work windows (including weekends).
   UTC instants use account IANA time, reject DST gaps and use the later fold.
-  Untimed locked tasks are excluded; active focus refuses preview. No external
-  calendar connection or history-based personalization is inferred.
+  Untimed locked tasks are excluded; active focus refuses preview. The live
+  snapshot supplies bounded owner-scoped completed-task focus aggregates to the
+  deterministic history estimator; it does not transfer raw session notes.
+  External calendar events are still not connected, so the current empty external
+  busy-event list must not be interpreted as calendar availability.
 - Selected changes retain original microsecond revisions. A new staging wrapper
   checks the preview timezone while holding the profile row lock. Confirm/undo
   still use the existing B03 atomic validators, receipt IDs and revision checks.
