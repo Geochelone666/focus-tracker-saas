@@ -109,7 +109,7 @@ cross join lateral (
   limit 1
 ) matched_receipt;
 
-do $
+do $snap$
 declare snapshot jsonb; first_task uuid; first_receipt uuid; last_receipt uuid;
 begin
  first_task:=md5('receipt-boundary-task-1')::uuid;
@@ -129,5 +129,5 @@ begin
  if jsonb_array_length(snapshot->'accepted_version_ids')<>201 then
    raise exception 'Expected all 201 contributing receipt IDs';
  end if;
-end $$;
+end $snap$;
 rollback;
