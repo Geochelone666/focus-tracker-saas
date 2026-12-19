@@ -91,7 +91,7 @@ begin
    'where r.user_id=%L::uuid and r.status=''confirmed'' and r.after_rows @> %L::jsonb',
    owner_id,jsonb_build_array(jsonb_build_object('id',first_task))::text
  ) into plan;
- if plan::text not like '%calendar_receipts_confirmed_after_rows_gin%' then
+ if plan::text not like '%calendar_receipts_owner_after_rows_gin%' then
    raise exception 'Receipt provenance query cannot use the confirmed-after_rows GIN index: %',plan;
  end if;
  raise notice 'Receipt provenance GIN index eligibility PASS';
@@ -115,21 +115,17 @@ select s.id,matched_receipt.receipt_id,s.updated_at
 from tasks s
 cross join owner o
 cross join lateral (
-  select candidate.id as receipt_id
-  from (
-    select r.id,r.user_id,r.confirmed_revision
-    from public.calendar_plan_receipts r
-    where r.status='confirmed'
-      and r.after_rows @> jsonb_build_array(jsonb_build_object('id',s.id))
-      and exists (
-        select 1 from jsonb_array_elements(r.after_rows) a
-        where (a->>'id')::uuid=s.id
-          and (a->>'updated_at')::timestamptz=s.updated_at
-      )
-    order by r.confirmed_revision desc
-    limit 1
-  ) candidate
-  where candidate.user_id=o.id
+  select r.id as receipt_id
+  from public.calendar_plan_receipts r
+  where r.user_id=o.id and r.status='confirmed'
+    and r.after_rows @> jsonb_build_array(jsonb_build_object('id',s.id))
+    and exists (
+      select 1 from jsonb_array_elements(r.after_rows) a
+      where (a->>'id')::uuid=s.id
+        and (a->>'updated_at')::timestamptz=s.updated_at
+    )
+  order by r.confirmed_revision desc
+  limit 1
 ) matched_receipt;
 \echo FULL_LOOKUP_PLAN_END
 
