@@ -21,8 +21,10 @@ function sqlFile(file){
     console.log('Receipt provenance PostgreSQL EXPLAIN evidence:\n'+r.stdout);
     if(r.stderr.trim())console.log(r.stderr);
     const plan=r.stdout.split('FULL_LOOKUP_PLAN_BEGIN')[1]?.split('FULL_LOOKUP_PLAN_END')[0]||'';
-    if(!plan.includes('calendar_receipts_owner_after_rows_gin')){
-      throw Error('Full calendar snapshot lookup did not use the confirmed after_rows GIN index:\n'+plan);
+    const receiptScan=plan.split('\\n').find(line =>
+      /(?:Index Scan|Seq Scan|Bitmap Heap Scan).*on calendar_plan_receipts/.test(line));
+    if(!plan.includes('CTE receipt_items')||!receiptScan||!receiptScan.includes('loops=1')){
+      throw Error('Full calendar snapshot lookup must scan the owner receipt ledger once, not once per task:\\n'+plan);
     }
   }
 }
