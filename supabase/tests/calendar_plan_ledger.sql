@@ -167,17 +167,19 @@ begin
     '[{"start_at":"2027-06-17T16:00:00Z","end_at":"2027-06-17T21:00:00Z"}]',7);
   second_receipt:=(public.confirm_calendar_draft(draft_id,'f3a22222-2222-4222-8222-222222222222')->>'receipt_id')::uuid;
   snapshot:=public.calendar_preview_snapshot();
-  if snapshot->>'version_id'<>second_receipt::text
+  if snapshot->>'version_id' is distinct from second_receipt::text
     or not (snapshot->'accepted_version_ids' @> jsonb_build_array(first_receipt::text))
     or not (snapshot->'accepted_version_ids' @> jsonb_build_array(second_receipt::text))
-    or not (snapshot->'accepted_blocks' @> jsonb_build_array(jsonb_build_object(
-      'schedule_id','f3044444-4444-4444-8444-444444444444',
-      'version_id',first_receipt::text,'expected_updated_at',
-      (select updated_at::text from public.schedules where id='f3044444-4444-4444-8444-444444444444'))))
-    or not (snapshot->'accepted_blocks' @> jsonb_build_array(jsonb_build_object(
-      'schedule_id','f3055555-5555-4555-8555-555555555555',
-      'version_id',second_receipt::text,'expected_updated_at',
-      (select updated_at::text from public.schedules where id='f3055555-5555-4555-8555-555555555555')))) then
+    or not exists(select 1 from jsonb_array_elements(snapshot->'accepted_blocks') b
+      where b->>'schedule_id'='f3044444-4444-4444-8444-444444444444'
+        and b->>'version_id'=first_receipt::text
+        and (b->>'expected_updated_at')::timestamptz=
+          (select updated_at from public.schedules where id='f3044444-4444-4444-8444-444444444444'))
+    or not exists(select 1 from jsonb_array_elements(snapshot->'accepted_blocks') b
+      where b->>'schedule_id'='f3055555-5555-4555-8555-555555555555'
+        and b->>'version_id'=second_receipt::text
+        and (b->>'expected_updated_at')::timestamptz=
+          (select updated_at from public.schedules where id='f3055555-5555-4555-8555-555555555555'))
     raise exception 'Snapshot lost per-task receipt provenance across multiple confirmations';
   end if;
   perform public.undo_calendar_plan(second_receipt,'f3a33333-3333-4333-8333-333333333333');
