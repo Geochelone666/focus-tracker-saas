@@ -158,7 +158,7 @@ begin
   draft_id:=public.stage_calendar_draft(
     jsonb_build_array(jsonb_build_object('id','f3044444-4444-4444-8444-444444444444',
       'expected_updated_at',stamp,'start_at','2027-06-17T17:00:00Z','end_at','2027-06-17T17:30:00Z')),
-    '[{"start_at":"2027-06-17T16:00:00Z","end_at":"2027-06-17T21:00:00Z"}]',4);
+    '[{"start_at":"2027-06-17T16:00:00Z","end_at":"2027-06-17T21:00:00Z"}]',6);
   first_receipt:=(public.confirm_calendar_draft(draft_id,'f3a11111-1111-4111-8111-111111111111')->>'receipt_id')::uuid;
   select updated_at into stamp from public.schedules where id='f3055555-5555-4555-8555-555555555555';
   draft_id:=public.stage_calendar_draft(
