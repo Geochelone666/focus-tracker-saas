@@ -175,3 +175,34 @@ confirmation and undo have committed. It reloads and retries each original UUID
 pair, checks one confirmation receipt and verifies undo replay leaves the plan
 revision unchanged. This uses local fixture authentication and migrated SQL;
 hosted and independent acceptance remain separate release conditions.
+
+### F2-A03 reproducible scale and estimator evidence (2026-12-19)
+
+Measured in GitHub CI on Node.js 24.24.0 / Linux using synthetic 14-day fixtures.
+Each scale size has a warm-up and five measured runs; runtime is p50/p95.
+Memory figures are sampled post-run heap/RSS and before/after deltas, **not peak
+allocation measurements**.
+
+| Tasks | Runtime p50 / p95 | Heap after p50 | RSS after p50 | Optimized coverage | Baseline coverage | Hard violations |
+|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 5.59 / 6.07 ms | 16.08 MB | 87.00 MB | 100 / 100 (100%) | 100 / 100 (100%) | 0 |
+| 500 | 11.63 / 12.79 ms | 18.96 MB | 92.40 MB | 175 / 500 (35%) | 175 / 500 (35%) | 0 |
+| 1,000 | 12.80 / 19.90 ms | 18.77 MB | 94.15 MB | 173 / 1,000 (17%) | 175 / 1,000 (18%) | 0 |
+
+For an additional fixed event, optimized incremental replanning moved **1**
+accepted task at all three sizes; the baseline moved 82 / 175 / 173 respectively.
+The independent QA oracle reported zero issues in all three cases. Coverage is
+capacity- and deadline-constrained; the 500/1,000-task fixtures intentionally
+contain more work than the 14-day availability can fit, so unplaced work is
+expected rather than a constraint failure.
+
+The chronological synthetic duration holdout evaluated 30 completed tasks:
+3 cold-start and 27 history-supported predictions, MAE **15.87 min** versus
+the 30-minute prior baseline MAE **30 min**, median absolute error 17 min, and
+mean signed error -15.87 min. This is a deterministic synthetic regression,
+not a claim about production-user accuracy. Real-user calibration still needs
+a privacy-safe hosted evaluation and ongoing drift monitoring.
+
+The CI run containing these measurements passed **619 tests / 59 files**,
+typecheck, lint, production build, mobile checks and PostgreSQL 17 concurrency
+regressions. Browser E2E is tracked separately on the exact candidate SHA.
