@@ -20,6 +20,10 @@ function sqlFile(file){
   if(file.endsWith('calendar_receipt_provenance_history.sql')){
     console.log('Receipt provenance PostgreSQL EXPLAIN evidence:\n'+r.stdout);
     if(r.stderr.trim())console.log(r.stderr);
+    const plan=r.stdout.split('FULL_LOOKUP_PLAN_BEGIN')[1]?.split('FULL_LOOKUP_PLAN_END')[0]||'';
+    if(!plan.includes('calendar_receipts_confirmed_after_rows_gin')){
+      throw Error('Full calendar snapshot lookup did not use the confirmed after_rows GIN index:\n'+plan);
+    }
   }
 }
 const owner='00000000-0000-4000-8000-000000000001';
