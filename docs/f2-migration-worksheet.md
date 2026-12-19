@@ -167,3 +167,28 @@ A second read-only query against `supabase_migrations.schema_migrations` returne
 ## Exact latest candidate checks — 2026-12-19 07:06 UTC
 
 Candidate `553cf811e67f8a50172a59ce6c5175e45d5f5bdf` completed workflow run [50457945350](https://github.com/Geochelone666/focus-tracker-saas/actions/runs/50457945350). Exact-SHA checks: `ci`, `mobile`, `postgres-calendar`, `e2e`, and Vercel Preview Comments all concluded `success`. This validates CI and the current Preview feedback check only; it does not satisfy the independent Issue #74 contract review, hosted two-GoTrue-user acceptance, migration provenance/replay, or production release authorization.
+
+
+## Source-location correction and scheduler health — 2026-12-19 07:15 UTC
+
+The earlier table's wording "no standalone local file identified" meant "not under `supabase/migrations/`"; it must **not** be read as "no source exists in the repository". A repository-wide source search located both optional hosted scheduler scripts outside the migrations directory:
+
+| Hosted effect | Exact committed source | Status |
+|---|---|---|
+| `pg_cron` + `pg_net` extension setup and `focus-mobile-reminders` registration | `supabase/mobile-push-cron.sql` | Source recovered. The script validates presence of Vault secret names, re-schedules the named job and posts to the app dispatch route. It deliberately lives outside `migrations/`. |
+| `focus-expired-countdowns` registration | `supabase/focus-countdown-cron.sql` | Source recovered. It registers the one-minute call to the private countdown completion function; deliberately separate from the function migration. |
+
+Consequently, the two scheduler rows and the extension row are **not missing-source defects**. They are intentionally deployed operational SQL outside the numbered migration directory. Their registry IDs should not be mapped to a nonexistent numbered migration. The trigger ACL restriction row still has no standalone source file under migrations; its exact SQL may be recoverable from prior deployment history, but the live ACL effect is independently observed.
+
+### Live scheduler health (read-only aggregate query)
+
+Both production jobs were active at the inspection time, scheduled every minute. For the preceding 24 hours, each reported **1,440 successful pg_cron invocations and zero failed invocations**; the latest successful invocation for each was at `2026-12-19 07:14:00 UTC`. Installed extension versions were `pg_cron 1.6.4` in `pg_catalog` and `pg_net 0.19.5` in `public`.
+
+This proves scheduler SQL invocations succeeded, not that the mobile HTTP dispatcher returned HTTP 200 or that a push provider accepted/delivered a notification. The runbook `docs/push-operations.md` explicitly distinguishes those layers. No request headers, Vault values, response bodies or user/device data were queried.
+
+### Updated reconciliation interpretation
+
+- Registry row `20261023214723_enable_mobile_push_scheduler_extensions` corresponds to the operational setup represented by `supabase/mobile-push-cron.sql`, not a numbered migration.
+- Registry row `20261026000726_enable_focus_expired_countdown_cron` corresponds to `supabase/focus-countdown-cron.sql`, not a numbered migration.
+- The current operational scripts are present in main and unchanged in the candidate baseline. Their runtime health is verified; their exact historical registry insertion provenance is not byte-for-byte reconstructed.
+- No SQL, cron schedule, extension, Vault secret, production schema or migration registry was changed.
