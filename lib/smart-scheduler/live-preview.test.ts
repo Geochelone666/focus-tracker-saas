@@ -24,6 +24,24 @@ it('excludes a locked inbox task and preserves a manually timed task as fixed',(
   expect(liveCalendarPreview(read,read.user_id,window).output.placements).toEqual([]);
 });
 
+it('keeps per-task receipt provenance separate from the global latest mutation token',()=>{
+  const read=source();
+  const first={...read.schedules[0],id:'00000000-0000-4000-8000-000000000101',
+    scheduled_date:window.date,scheduled_time:'10:00:00',estimated_minutes:30};
+  const second={...read.schedules[0],id:'00000000-0000-4000-8000-000000000102',
+    scheduled_date:window.date,scheduled_time:'12:00:00',estimated_minutes:30};
+  read.schedules=[first,second];
+  read.version_id='10000000-0000-4000-8000-000000000099';
+  read.accepted_ids=[first.id,second.id];
+  read.accepted_blocks=[
+    {schedule_id:first.id,version_id:'10000000-0000-4000-8000-000000000011',expected_updated_at:first.updated_at},
+    {schedule_id:second.id,version_id:'10000000-0000-4000-8000-000000000022',expected_updated_at:second.updated_at},
+  ];
+  read.accepted_version_ids=['10000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000022'];
+  const preview=liveCalendarPreview(read,read.user_id,window);
+  expect(preview.output.base_version_id).toBe(read.version_id);
+  expect(preview.output.placements.map(p=>p.schedule_id)).toEqual(expect.arrayContaining([first.id,second.id]));
+});
 it('feeds privacy-minimized completed-task aggregates into live personalization',()=>{
   const read=source();read.schedules[0].estimated_minutes=null;
   read.historical_samples=[5,6,7].map(n=>({
