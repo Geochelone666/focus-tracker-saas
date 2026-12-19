@@ -21,7 +21,7 @@ function sqlFile(file){
 }
 function sqlFileOutput(file){
   const r=spawnSync('psql',[...args,'-f',file],{encoding:'utf8',env,timeout:120000});
-  if(r.status!==0)throw Error(file+': '+r.stderr+'\\n'+r.stdout);
+  if(r.status!==0)throw Error(file+': '+r.stderr+'\n'+r.stdout);
   return r.stdout.trim();
 }
 const owner='00000000-0000-4000-8000-000000000001';
@@ -46,7 +46,7 @@ const schemaEvidence=sqlFileOutput(resolve('scripts/sql/export-focus-schema-evid
 const parsedEvidence=JSON.parse(schemaEvidence);
 assert.ok(Array.isArray(parsedEvidence),'Schema evidence export must be a JSON array');
 mkdirSync('test-artifacts',{recursive:true});
-writeFileSync('test-artifacts/focus-schema-evidence.json',schemaEvidence+'\\n');
+writeFileSync('test-artifacts/focus-schema-evidence.json',schemaEvidence+'\n');
 console.log('PostgreSQL sanitized schema evidence SHA256:',
   createHash('sha256').update(schemaEvidence).digest('hex'),
   'records:',parsedEvidence.length);
