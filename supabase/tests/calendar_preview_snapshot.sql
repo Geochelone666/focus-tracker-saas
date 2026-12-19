@@ -27,9 +27,12 @@ do $$ declare snapshot jsonb; begin
    or snapshot->'schedules'->0->>'title'<>'Snapshot owner A'
    or jsonb_typeof(snapshot->'revision')<>'string'
    or snapshot->>'revision'<>'0'
-   or jsonb_array_length(snapshot->'historical_samples')<>1
-   or snapshot->'historical_samples'->0->>'schedule_id'<>'a4000000-0000-4000-8000-000000000011'
-   or snapshot->'historical_samples'->0->>'minutes'<>'60' then
+   or jsonb_typeof(snapshot->'historical_samples') is distinct from 'array'
+   or jsonb_array_length(snapshot->'historical_samples') is distinct from 1
+   or snapshot->'historical_samples'->0->>'schedule_id' is distinct from 'a4000000-0000-4000-8000-000000000011'
+   or snapshot->'historical_samples'->0->>'minutes' is distinct from '60'
+   or jsonb_typeof(snapshot->'accepted_blocks') is distinct from 'array'
+   or jsonb_typeof(snapshot->'accepted_version_ids') is distinct from 'array' then
    raise exception 'Invalid owner snapshot or history aggregate'; end if;
 end $$;
 select set_config('request.jwt.claim.sub','a4000000-0000-4000-8000-000000000002',true);
@@ -37,8 +40,9 @@ do $$ declare snapshot jsonb; begin
  snapshot:=public.calendar_preview_snapshot();
  if jsonb_array_length(snapshot->'schedules')<>1
    or snapshot->'schedules'->0->>'title'<>'Snapshot owner B'
-   or jsonb_array_length(snapshot->'historical_samples')<>1
-   or snapshot->'historical_samples'->0->>'schedule_id'<>'a4000000-0000-4000-8000-000000000012' then
+   or jsonb_typeof(snapshot->'historical_samples') is distinct from 'array'
+   or jsonb_array_length(snapshot->'historical_samples') is distinct from 1
+   or snapshot->'historical_samples'->0->>'schedule_id' is distinct from 'a4000000-0000-4000-8000-000000000012' then
    raise exception 'Snapshot leaked another owner'; end if;
 end $$;
 select set_config('request.jwt.claim.sub','',true);

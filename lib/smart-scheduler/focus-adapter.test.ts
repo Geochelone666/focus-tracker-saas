@@ -105,9 +105,14 @@ describe('F2-A03 Focus-owned data adapter + actual independent QA #72 oracle',()
   const s=snapshot();s.accepted_blocks[0].expected_updated_at='2026-11-01T01:00:00.000000Z';
   expect(()=>adaptFocusSnapshot(s)).toThrow(/stale task revision/i);
  });
- it('18 rejects accepted placements from a different plan version',()=>{
-  const s=snapshot();s.accepted_blocks[0].version_id='another-version';
-  expect(()=>adaptFocusSnapshot(s)).toThrow(/base version/i);
+ it('18 accepts distinct current receipt provenance under one snapshot base version',()=>{
+  const s=snapshot();s.accepted_blocks[0].version_id='10000000-0000-4000-8000-000000000011';
+  s.accepted_version_ids=[s.accepted_blocks[0].version_id];
+  expect(()=>adaptFocusSnapshot(s)).not.toThrow();
+ });
+ it('18b rejects accepted blocks whose receipt is not in the snapshot receipt set',()=>{
+  const s=snapshot();s.accepted_version_ids=['10000000-0000-4000-8000-000000000011'];
+  expect(()=>adaptFocusSnapshot(s)).toThrow(/current receipt/i);
  });
  it('19 a spring DST gap cannot become a real manual block',()=>{
   const s=snapshot();s.schedules[3].scheduled_date='2026-03-08';s.schedules[3].scheduled_time='02:30';

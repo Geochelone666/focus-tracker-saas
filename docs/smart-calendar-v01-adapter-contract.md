@@ -58,7 +58,7 @@ compare-and-swap substitute.
 - Stale or cross-version accepted blocks: reject instead of quietly overriding.
 - Active focus/third-party event: requires authoritative, bounded busy interval.
   Do not manufacture `end_at` from unknown elapsed-timer duration.
-- Historical durations: one example per completed task, sum **completed focus**
+- Historical durations: the authenticated snapshot returns up to 200 per-task aggregates in `historical_samples[]`; it does not transfer raw sessions. Each aggregate is one example per completed task, summing **completed focus**
   sessions with the same `schedule_id`; skip breaks, abandoned, invalid, future,
   unattached, implausible or zero totals; no cross-user samples; at most 200
   chronological samples. The live snapshot aggregates these in SQL and returns
@@ -160,3 +160,6 @@ memory deltas are **not peak memory** and results are not real-user throughput.
    real, synchronized engine breakdown exists. Never invent provenance.
 7. Frozen F2-A02 engine remains unchanged in this integration PR; improvements
    require distinct evidence and review.
+
+
+The preview RPC exposes per-task receipt provenance separately from the global latest receipt token. This matters when several confirmed plans affect different tasks or a newer receipt is undone: the older task's accepted placement remains associated with its own receipt, while the plan revision CAS prevents stale commits.

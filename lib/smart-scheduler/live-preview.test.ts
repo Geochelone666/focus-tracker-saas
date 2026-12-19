@@ -2,7 +2,7 @@ import { expect,it } from 'vitest';
 import fixture from '../../docs/fixtures/smart-calendar-v01-sample.json';
 import { liveCalendarPreview,type CalendarRead } from './live-preview';
 const source=():CalendarRead=>({user_id:fixture.snapshot.user_id,captured_at:'2026-11-02T08:00:00Z',timezone:'America/Toronto',revision:'0',version_id:null,undo_receipt_id:null,has_active_focus:false,
-  schedules:[{...fixture.snapshot.schedules[0],priority:'high',title:'Plan'}],accepted_ids:[],locked_ids:[]});
+  schedules:[{...fixture.snapshot.schedules[0],priority:'high',title:'Plan'}],accepted_ids:[],locked_ids:[],accepted_blocks:[],accepted_version_ids:[]});
 const window={date:'2026-11-02',days:1,start:'09:00',end:'17:00'};
 it('bounds reads, rejects active focus, ownership mismatch and invalid horizons',()=>{
   const read=source();

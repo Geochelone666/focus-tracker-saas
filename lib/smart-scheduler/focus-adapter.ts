@@ -55,6 +55,8 @@ export type SmartCalendarSnapshotV01 = {
   availability: OwnedInterval[];
   busy_intervals: FocusBusyInterval[];
   accepted_blocks: FocusAcceptedBlock[];
+  /** Receipt IDs that actually own the currently accepted blocks in this snapshot. */
+  accepted_version_ids?: string[];
   focus_sessions: FocusCompletedSessionRow[];
   /** Optional owner-scoped per-completed-task aggregates; preferred over raw session rows. */
   historical_samples?: FocusHistoricalSampleRow[];
@@ -208,8 +210,9 @@ export function adaptFocusSnapshot(snapshot:SmartCalendarSnapshotV01):AdaptedSma
   const accepted=new Map<string,FocusAcceptedBlock>();
   for(const item of ordered(snapshot.accepted_blocks,x=>x.schedule_id)) {
     const interval=within(item,owner);
-    if(!snapshot.base_version_id||item.version_id!==snapshot.base_version_id)
-      bad('STALE_ACCEPTED_VERSION','Accepted placement does not match base version');
+    const validVersions=snapshot.accepted_version_ids??(snapshot.base_version_id?[snapshot.base_version_id]:[]);
+    if(!snapshot.base_version_id||!validVersions.includes(item.version_id))
+      bad('STALE_ACCEPTED_VERSION','Accepted placement does not match a current receipt in this snapshot');
     const task=taskMap.get(item.schedule_id);
     if(!task || task.is_done || task.deleted_at || accepted.has(item.schedule_id))
       throw new SnapshotValidationError('INVALID_SNAPSHOT','Accepted placement must belong to one active task');
@@ -274,6 +277,8 @@ export function adaptFocusSnapshot(snapshot:SmartCalendarSnapshotV01):AdaptedSma
     fixedBlocks:ordered(fixedBlocks,x=>x.id),
     availability,preferredWindows,
     previousPlacements:ordered(previousPlacements,x=>x.taskId),
+    acceptedVersions:ordered(snapshot.accepted_blocks,x=>x.schedule_id).map(x=>({schedule_id:x.schedule_id,version_id:x.version_id,expected_updated_at:x.expected_updated_at})),
+    acceptedVersionIds:ordered(snapshot.accepted_version_ids??[],x=>x),
     samples:sampleList,policy:snapshot.policy??null,
   };
   const inputFingerprint='sha256:'+createHash('sha256').update(JSON.stringify(fingerprintData)).digest('hex');
