@@ -24,6 +24,15 @@ it('excludes a locked inbox task and preserves a manually timed task as fixed',(
   expect(liveCalendarPreview(read,read.user_id,window).output.placements).toEqual([]);
 });
 
+it('feeds privacy-minimized completed-task aggregates into live personalization',()=>{
+  const read=source();read.schedules[0].estimated_minutes=null;
+  read.historical_samples=[5,6,7].map(n=>({
+    user_id:read.user_id,schedule_id:`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`,
+    minutes:45,project_id:null,skill_id:null,ended_at:'2026-11-01T18:00:00Z',
+  }));
+  const preview=liveCalendarPreview(read,read.user_id,window);
+  expect(preview.output.placements.find(p=>p.schedule_id===read.schedules[0].id)?.estimate_source).toBe('history_global');
+});
 it('distinguishes active focus conflicts from input and ownership failures',()=>{
   const read=source();
   const check=(input:CalendarRead,expected:string)=>{

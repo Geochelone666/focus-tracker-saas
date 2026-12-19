@@ -29,7 +29,8 @@ engine internally uses camelCase. Version string: `smart-calendar/v0.1`.
 | `availability[]` | owner-tagged `{start_at,end_at}` | **Explicit** working windows; clipped to horizon; empty means no availability |
 | `busy_intervals[]` | owner-tagged `source_id,kind,start_at,end_at` | `kind=external\|locked\|active_focus`; unknown end must FAIL CLOSED |
 | `accepted_blocks[]` | owner-tagged accepted plan snapshot | `schedule_id,version_id,expected_updated_at,start_at,end_at,is_locked` |
-| `focus_sessions[]` | completed user-owned `focus_sessions` projections | `session_kind,focus_status,duration_sec,ended_at,schedule_id` |
+| `focus_sessions[]` | completed user-owned `focus_sessions` projections | `session_kind,focus_status,duration_sec,ended_at,schedule_id`; retained for offline fixtures |
+| `historical_samples[]` | optional server-aggregated completed-task observations | One bounded row per completed task: `schedule_id,minutes,project_id,skill_id,ended_at`; owner-scoped and capped at 200. Preferred live path; raw sessions are not transferred. |
 | `preferred_windows[]` | optional owner-tagged UTC intervals | Soft preference only, never availability |
 | `policy` | optional deterministic engine settings | Explicit slot/break/default estimate |
 
@@ -60,7 +61,10 @@ compare-and-swap substitute.
 - Historical durations: one example per completed task, sum **completed focus**
   sessions with the same `schedule_id`; skip breaks, abandoned, invalid, future,
   unattached, implausible or zero totals; no cross-user samples; at most 200
-  chronological samples. `estimated_minutes` explicitly entered by the user wins.
+  chronological samples. The live snapshot aggregates these in SQL and returns
+  only per-task duration summaries, not raw focus-session history. Offline
+  fixtures may continue supplying raw `focus_sessions[]`. `estimated_minutes`
+  explicitly entered by the user wins.
 
 ## Time, DST and persistence boundary
 

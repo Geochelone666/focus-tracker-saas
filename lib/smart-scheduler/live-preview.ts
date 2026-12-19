@@ -1,7 +1,7 @@
 import { addDays } from '../planning';
 import { validDate } from '../calendar';
 import { wallTimeInstants } from '../wall-time';
-import { previewSmartCalendar, type FocusScheduleRow, type SmartCalendarSnapshotV01 } from './focus-adapter';
+import { previewSmartCalendar, type FocusHistoricalSampleRow, type FocusScheduleRow, type SmartCalendarSnapshotV01 } from './focus-adapter';
 export class CalendarPreviewError extends Error {
   constructor(
     readonly code: 'invalid' | 'conflict' | 'unavailable',
@@ -17,6 +17,7 @@ export type CalendarRead = {
   version_id:string|null; undo_receipt_id:string|null; has_active_focus:boolean;
   schedules:(FocusScheduleRow & {title:string})[]; accepted_ids:string[]; locked_ids:string[]; lock_versions?:Record<string,string>;
   work_preferences?:WorkPreferences|null;
+  historical_samples?:FocusHistoricalSampleRow[];
 };
 export type WorkPreferences={start:string;end:string;revision:string};
 export type PreviewWindow = {date:string; days:number; start:string; end:string};
@@ -42,6 +43,7 @@ export function liveCalendarPreview(read:CalendarRead, owner:string, window:Prev
     schema_version:'smart-calendar/v0.1',user_id:owner,timezone:read.timezone,captured_at:read.captured_at,
     window:{start_at:availability[0].start_at,end_at:availability.at(-1)!.end_at},base_version_id:read.version_id,
     schedules:read.schedules.filter(row=>!locked.has(row.id)||!!row.scheduled_time),availability,busy_intervals:[],focus_sessions:[],
+    historical_samples:read.historical_samples??[],
     accepted_blocks:read.schedules.filter(row=>accepted.has(row.id)&&row.scheduled_date&&row.scheduled_time&&row.estimated_minutes).map(row=>{
       const start=instant(row.scheduled_date!,row.scheduled_time!.slice(0,5));
       return {user_id:owner,schedule_id:row.id,version_id:read.version_id!,expected_updated_at:row.updated_at,

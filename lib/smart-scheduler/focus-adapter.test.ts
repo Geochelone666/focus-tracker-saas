@@ -128,6 +128,29 @@ describe('F2-A03 Focus-owned data adapter + actual independent QA #72 oracle',()
   expect(raw.unplaced).toHaveLength(3);
   expect(inspectActualScheduler(adapted.engineInput,raw)).toEqual([]);
  });
+ it('uses bounded owner-scoped aggregate history without loading raw completed sessions',()=>{
+  const s=snapshot();
+  s.historical_samples=[5,6,7].map(n=>({
+    user_id:s.user_id,schedule_id:id(n),minutes:60,project_id:null,skill_id:null,
+    ended_at:'2026-11-01T18:00:00Z',
+  }));
+  const {raw,adapted}=previewSmartCalendar(s);
+  expect(s.focus_sessions).toHaveLength(0);
+  expect(adapted.historicalSampleCount).toBe(3);
+  expect(adapted.engineInput.tasks.find(x=>x.id===id(2))?.durationSamples).toHaveLength(3);
+  expect(raw.placements.find(x=>x.taskId===id(2))?.estimateSource).toBe('history_global');
+ });
+ it('rejects foreign aggregated history and excludes future or invalid samples',()=>{
+  const s=snapshot();
+  s.historical_samples=[
+    {user_id:s.user_id,schedule_id:id(5),minutes:60,project_id:null,skill_id:null,ended_at:'2026-11-01T18:00:00Z'},
+    {user_id:s.user_id,schedule_id:id(6),minutes:60,project_id:null,skill_id:null,ended_at:'2026-11-03T18:00:00Z'},
+    {user_id:s.user_id,schedule_id:id(7),minutes:0,project_id:null,skill_id:null,ended_at:'2026-11-01T18:00:00Z'},
+  ];
+  expect(adaptFocusSnapshot(s).historicalSampleCount).toBe(1);
+  s.historical_samples[0].user_id='another-owner';
+  expect(()=>adaptFocusSnapshot(s)).toThrow(/Foreign historical sample/);
+ });
  it('22 completed tasks are not scheduled and can contribute historical estimates',()=>{
   const s=snapshot();
   for(const n of [5,6,7]){

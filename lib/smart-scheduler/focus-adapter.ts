@@ -32,6 +32,11 @@ export type FocusCompletedSessionRow = {
   focus_status: 'running'|'paused'|'completed'|'abandoned';
   duration_sec: number|null; ended_at: string|null;
 };
+/** One privacy-minimized completed-task duration, aggregated server-side from its focus sessions. */
+export type FocusHistoricalSampleRow = {
+  user_id: string; schedule_id: string; minutes: number;
+  project_id: string|null; skill_id: string|null; ended_at: string;
+};
 export type FocusBusyInterval = OwnedInterval & {
   source_id: string; kind: 'external'|'locked'|'active_focus';
 };
@@ -51,6 +56,8 @@ export type SmartCalendarSnapshotV01 = {
   busy_intervals: FocusBusyInterval[];
   accepted_blocks: FocusAcceptedBlock[];
   focus_sessions: FocusCompletedSessionRow[];
+  /** Optional owner-scoped per-completed-task aggregates; preferred over raw session rows. */
+  historical_samples?: FocusHistoricalSampleRow[];
   preferred_windows?: OwnedInterval[];
   policy?: SchedulerPolicy;
 };
@@ -118,7 +125,24 @@ function crop(block:UtcInterval,window:UtcInterval):UtcInterval|null {
   return end>start ? {startUtc:new Date(start).toISOString(),endUtc:new Date(end).toISOString()}:null;
 }
 const ordered=<T,>(rows:T[],key:(item:T)=>string)=>[...rows].sort((a,b)=>key(a).localeCompare(key(b)));
-function historySamples(rows:FocusScheduleRow[],sessions:FocusCompletedSessionRow[],owner:string,asOf:number):DurationSample[] {
+function historySamples(rows:FocusScheduleRow[],sessions:FocusCompletedSessionRow[],owner:string,asOf:number,
+  aggregates?:FocusHistoricalSampleRow[]):DurationSample[] {
+  if(aggregates!==undefined) {
+    const ids=new Set<string>();
+    return aggregates.flatMap(sample=>{
+      if(sample.user_id!==owner)bad('OWNER_MISMATCH','Foreign historical sample in snapshot');
+      if(!sample.schedule_id||ids.has(sample.schedule_id))
+        bad('INVALID_SNAPSHOT','Duplicate or missing historical task sample');
+      ids.add(sample.schedule_id);
+      if(!Number.isInteger(sample.minutes)||sample.minutes<1||sample.minutes>1440||
+        (sample.project_id!==null&&typeof sample.project_id!=='string')||
+        (sample.skill_id!==null&&typeof sample.skill_id!=='string'))return [];
+      let ended:number;
+      try {ended=timestamp(sample.ended_at);} catch {return [];}
+      if(ended>asOf)return [];
+      return [{minutes:sample.minutes,projectId:sample.project_id,skillId:sample.skill_id}];
+    }).slice(0,MAX_HISTORY_SAMPLES);
+  }
   const tasks=new Map(rows.map(row=>[row.id,row]));
   const ids=new Set<string>();
   const totals=new Map<string,{seconds:number;lastEnd:number}>();
@@ -175,7 +199,7 @@ export function adaptFocusSnapshot(snapshot:SmartCalendarSnapshotV01):AdaptedSma
     timestamp(row.updated_at);
     taskMap.set(row.id,row);
   }
-  const sampleList=historySamples(taskRows,snapshot.focus_sessions,owner,timestamp(now));
+  const sampleList=historySamples(taskRows,snapshot.focus_sessions,owner,timestamp(now),snapshot.historical_samples);
   const fixedBlocks:FixedBlock[]=[];
   for(const busy of ordered(snapshot.busy_intervals,x=>x.source_id)) {
     const block=within(busy,owner);
