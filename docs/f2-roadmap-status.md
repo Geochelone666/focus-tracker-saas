@@ -198,3 +198,17 @@ The read-only audit observed 11 public relations, 117 columns, 75 constraints, 2
 
 
 The live preview candidate now consumes up to 200 owner-scoped historical duration aggregates, grouped per completed task from completed focus sessions in the same account. The SQL snapshot returns only schedule ID, summed minutes, project/skill attribution and last completion time; it does not transfer raw notes or an unbounded session history. The adapter rejects foreign samples, excludes future/invalid observations, and feeds the existing deterministic estimator. Unit and SQL isolation regressions were added. This is candidate implementation only: the corresponding migration is not present in the hosted project, so production personalization remains off pending the existing release gates.
+
+
+## Supabase advisor snapshot — 2026-12-19 (read-only)
+
+Security and performance advisors were queried after the registry/schema inspection. No remediation was applied.
+
+- `push_deliveries` has RLS enabled and no policies; catalog checks show no `SELECT` for `anon` or `authenticated`, consistent with the intended service-role-only queue.
+- `integration_api` is a public `SECURITY DEFINER` RPC executable by `anon`. This is the documented bearer-token integration entrypoint, not an accidental browser session API. Its current body validates token shape/hash, revocation/expiry, per-minute rate limit, read/write scope and owner-scoped rows. Retain as an explicit exception and independently review before changing grants.
+- GraphQL advisor reports table visibility for several public relations because the roles have table `SELECT` privileges. The inspected RLS policies are owner predicates (`auth.uid() = user_id`); anon-facing policies therefore evaluate false for an anonymous request. The advisor is a schema-discoverability warning, not proof of cross-user row disclosure. Keep the distinction explicit and test the GraphQL surface before tightening grants, because old clients may depend on current Data API privileges.
+- `pg_net` is installed in `public` (security warning). Moving an extension can affect the existing cron dispatch command and requires a tested migration plan.
+- Leaked-password protection is disabled in Auth settings (configuration item, not a SQL migration).
+- Performance advisor reports 10 unindexed foreign keys across focus sessions, integration activity/tokens, projects, schedules and skills. No indexes were added; inspect table size, query plans and write overhead before adding covering indexes.
+
+Remediation references: [RLS enabled without policy](https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy), [extension in public](https://supabase.com/docs/guides/database/database-linter?lint=0014_extension_in_public), [anon SECURITY DEFINER execution](https://supabase.com/docs/guides/database/database-linter?lint=0028_anon_security_definer_function_executable), [unindexed foreign keys](https://supabase.com/docs/guides/database/database-linter?lint=0001_unindexed_foreign_keys), and [leaked password protection](https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection).
