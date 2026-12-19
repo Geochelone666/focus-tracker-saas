@@ -158,3 +158,29 @@ The server disables signup, verifies the returned owner and retains the
 authenticator challenge. Local email fixtures cover sending, wrong codes and
 MFA. Hosted OTP template/delivery, provider linkage and additional MFA methods
 remain release prerequisites.
+
+
+## Fresh hosted read-only evidence — 2026-12-19
+
+A new read-only inspection of the intended active Supabase project was completed
+on 2026-12-19. The migration registry export returned **17 rows** and explicitly
+reported a complete inventory (row-level security did not filter the registry
+query). This is newer evidence than the 2026-11-27 worksheet, which had no live
+registry access. It does not make the migration set reconciled: the candidate
+contains 39 local migration files, and the six Focus V1 timestamp aliases listed
+in #55 remain only part of the mapping. The remaining registry entries and all
+historical filename relationships still require SQL-effect verification; do
+not infer applied state from a similar name.
+
+A separate catalog count query observed 11 public relations, 117 columns, 75
+constraints, 29 indexes, 20 policies, 21 public routines and 6 non-internal
+triggers. These are object counts only, not a full definition-by-definition
+comparison with a disposable replay. No application rows were read or exported.
+
+The hosted schema currently exposes the existing guarded schedule edit routine
+and schedule revision column, but the Smart Calendar batch, confirmation and
+undo RPCs queried for this audit were not present. Those features therefore
+remain unavailable in the hosted project. The candidate's additive migrations
+must not be applied until the complete registry mapping, schema-effect review
+and disposable reconciliation rehearsal are approved. No migration repair,
+SQL DDL, production write or deployment was performed during this inspection.
