@@ -58,8 +58,8 @@ This section supersedes the earlier worksheet statement that no live metadata wa
 | `20260930003353` | `enforce_session_skill_ownership` | probable alias of `20260930002658_enforce_session_skill_ownership.sql` | Owner policy effects exist; local/remote version mismatch remains. |
 | `20261023213717` | `restrict_push_device_trigger_execution` | no same-purpose standalone migration file | `limit_push_devices` is SECURITY DEFINER and executable only by postgres/service_role; effect present, source migration absent locally. |
 | `20261023214723` | `enable_mobile_push_scheduler_extensions` | no same-purpose standalone migration file | `pg_cron` 1.6.4 and `pg_net` 0.19.5 installed; mobile dispatch cron job exists. |
-| `20261024042728` | `widen_mobile_reminder_catchup_window` | possible combined mapping to `20261024010000_push_catchup_window.sql` | Current `claim_push_reminders` body is present; two remote rows may represent separate revisions not preserved as separate local files. |
-| `20261024042740` | `align_mobile_push_delivery_catchup` | possible combined mapping to `20261024010000_push_catchup_window.sql` | Current `check_push_delivery` body is present; exact one-to-one provenance is unproven. |
+| `20261024042728` | `widen_mobile_reminder_catchup_window` | confirmed effect mapping to `20261024010000_push_catchup_window.sql` | `claim_push_reminders(timestamptz,integer)` definition hash exactly matches the hosted function (`42bcb7a662e1ac672fcde2db84a5a1d4`). |
+| `20261024042740` | `align_mobile_push_delivery_catchup` | confirmed effect mapping to `20261024010000_push_catchup_window.sql` | `check_push_delivery(uuid,uuid,timestamptz)` definition hash exactly matches the hosted function (`e54cb480278ef9af3351d16308eca0eb`). |
 | `20261024050644` | `optimize_push_delivery_index_and_device_rls` | probable alias of `20261024020000_push_policy_and_index.sql` | `push_deliveries_schedule_idx` exists; push-device owner policy/indexes exist. |
 | `20261024052120` | `revoke_public_auth_trigger_execution` | probable alias of `20261024030000_lock_down_auth_trigger.sql` | `handle_new_user` EXECUTE ACL is postgres/service_role only. |
 | `20261025044752` | `focus_v1_20261025000000_state` | alias of `20261025000000_focus_state.sql` | Focus state columns and guard routine/trigger exist. |
@@ -211,3 +211,8 @@ This migration must pass the exact candidate PostgreSQL 17 replay before it is t
 - The connected Focus Supabase project is ACTIVE_HEALTHY on PostgreSQL 17.6.1 with 17 hosted migration registry rows. No development branch exists. The current branch quote is USD $0.01344/hour; no branch was created because this nonzero recurring charge requires explicit approval.
 - **Still blocked:** historical mapping and object-effect reconciliation between 17 hosted registry rows and 40 local files; a disposable hosted reconciliation rehearsal; and real hosted two-GoTrue-owner acceptance. The green CI replay uses fixture identities and does not prove hosted registry parity or hosted GoTrue behavior.
 - No production `db push`, migration repair, registry edit, SQL DDL, data mutation, feature-flag change, or deployment was performed.
+
+
+## Latest reproducible schema comparison
+
+The newer, exact-SHA comparison and hosted read-only evidence supersede the earlier offline comparison notes. See [`f2-schema-effect-comparison-20261219.md`](f2-schema-effect-comparison-20261219.md) for the sanitized Main/Candidate/Hosted catalog fingerprints, including the private `focus_internal` routine, ACLs, and the current 2026-12-19 replay counts. The consolidated catch-up mappings above are supported by exact hosted function-definition hashes; original separate historical SQL provenance remains unreconstructed.
