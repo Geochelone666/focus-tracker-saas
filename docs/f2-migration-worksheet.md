@@ -218,11 +218,11 @@ A deterministic, sanitized catalog export was run against the hosted Focus proje
 
 ### Exact evidence
 
-- GitHub Actions run: [50544391403](https://github.com/Geochelone666/focus-tracker-saas/actions/runs/50544391403)
-- Source commit: `cd62d7b5a6acaf006bf3c3ec44e9600054cf4ae4`
-- Main replay: 25 migrations, 352 catalog evidence records, SHA-256 `92e3f53030fe40109f5e832676e86413620f2759fdf4f5c4973f97e9d71de5a1`.
-- Full candidate replay: 40 migrations, 481 catalog evidence records, SHA-256 `7c889e524c5d99d20bcc3df1de221bff7614fd45f08d8df61be199b0b7e66612`.
-- Fresh hosted export: 322 catalog evidence records. The query exports object metadata and hashes only; no application rows, notes, tokens, or Vault values.
+- GitHub Actions run: [50545064451](https://github.com/Geochelone666/focus-tracker-saas/actions/runs/50545064451)
+- Source commit: `154acdc1e6c2c6a8378f29d95e626b52f2e4ee19`
+- Main replay: 25 migrations, 326 catalog evidence records, SHA-256 `cb40c82846c98ed001c5fcb420102be818b74c635098a6012cd9b063ec3b9643`.
+- Full candidate replay: 40 migrations, 455 catalog evidence records, SHA-256 `ef656cae9b200eb7af136f2ccd201d8d780cc15e1d6eec1b0f73fc1f154962d6`.
+- Fresh hosted export: 332 catalog evidence records, including the private `focus_internal` routine and schema ACL metadata. The query exports object metadata and hashes only; no application rows, notes, tokens, or Vault values.
 
 ### Main baseline vs hosted result
 
@@ -233,19 +233,19 @@ A deterministic, sanitized catalog export was run against the hosted Focus proje
 | Indexes | 29 | 29 | Exact fingerprint match |
 | RLS policies | 20 | 20 | Exact fingerprint match |
 | Table ACL records | 33 | 33 | Exact fingerprint match |
-| Triggers | 7 | 7 | Exact fingerprint match |
+| Triggers | 7 | 7 | Exact fingerprint match |\n| Schema ACL records | 9 | 9 | Exact fingerprint match |
 | Relations | 12 | 12 | One platform-fixture difference |
 | Application routines | 22 | 22 | Same application routine set after excluding extension-owned functions; review below |
 | Extensions | 2 | 8 | Platform/operational extension differences |
 
-The six exact fingerprint matches cover the public application schema's columns, constraints, indexes, RLS policy definitions, anon/authenticated/service-role table grants, and trigger definitions.
+The seven exact fingerprint matches cover columns, constraints, indexes, RLS policy definitions, anon/authenticated/service-role table grants, trigger definitions, and `public`/`auth`/`focus_internal` schema ACLs.
 
 The single relation fingerprint difference is `auth.users`: the disposable replay uses a minimal CI stub with RLS off, while hosted Supabase manages `auth.users` with RLS on. Its application trigger definition is present in both environments. This is a fixture/platform difference, not a missing public application table.
 
 ### Routine and extension interpretation
 
-- The disposable vanilla PostgreSQL replay installs `pgcrypto` into `public`; the hosted Supabase project has `pgcrypto` in `extensions`. That explains the additional extension-owned routine rows in the replay. The migration uses `CREATE EXTENSION IF NOT EXISTS`, so it does not move or replace the already-installed hosted extension.
-- The 21 application routine signatures are present in both environments. Five `pg_get_functiondef` hashes differ because the stored function source has formatting/whitespace differences; direct body review of `cleanup_push_history`, `edit_schedule`, `handle_new_user`, `limit_push_devices`, and `schedule_revision` found equivalent executable logic.
+- The disposable vanilla PostgreSQL replay installs `pgcrypto` into `public`; the hosted Supabase project has `pgcrypto` in `extensions`. The exporter excludes extension-owned routines from application-routine comparison and records extension schema/version separately. The migration uses `CREATE EXTENSION IF NOT EXISTS`, so it does not move or replace the already-installed hosted extension.
+- The 22 application routine signatures are present in both environments, including `focus_internal.complete_expired_countdowns` (definition hash `e8c57ae8502b2ac4aa56781a5376ce1c`; execution denied to anon/authenticated/service_role in both). Five `pg_get_functiondef` hashes differ because the stored function source has formatting/whitespace differences; direct body review of `cleanup_push_history`, `edit_schedule`, `handle_new_user`, `limit_push_devices`, and `schedule_revision` found equivalent executable logic.
 - The hosted `limit_push_devices` trigger function has EXECUTE denied to `anon` and `authenticated`, while the main-only replay grants them via default privileges. The full candidate's forward-only `20261219000000_restrict_push_device_trigger_execution.sql` corrects this: its exact candidate artifact records `anon_execute=false`, `authenticated_execute=false`, `service_role_execute=true`. This reproduces the observed effect, but still does not recover the original SQL provenance of hosted registry row `20261023213717`.
 - The candidate's `20261101000000_calendar_batch_hardening.sql` also revokes the legacy `edit_schedule` RPC. This is an intentional F2 behavior change: the migration documents that web writes use `mutate_schedule`, while the mobile client uses an `updated_at` optimistic predicate. Repository code search found no active app RPC call to `edit_schedule`; the new batch RPC is the replacement. This difference must remain in the candidate release review, not be misclassified as historical production drift.
 - Hosted extensions are `pg_stat_statements`, `pgcrypto`, `uuid-ossp`, `pg_graphql`, `pg_cron`, `pg_net`, `plpgsql`, and `supabase_vault`. The existing worksheet section above records the two operational scheduler scripts and their live health. Their source is outside the numbered migration directory by design.
