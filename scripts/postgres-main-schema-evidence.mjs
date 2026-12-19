@@ -44,6 +44,6 @@ const evidence=sqlFileOutput(resolve('scripts/sql/export-focus-schema-evidence-j
 const parsed=JSON.parse(evidence);
 assert.ok(Array.isArray(parsed),'Schema evidence export must be a JSON array');
 mkdirSync('test-artifacts',{recursive:true});
-writeFileSync('test-artifacts/f2-main-schema-evidence.json',evidence+'\\n');
+writeFileSync('test-artifacts/f2-main-schema-evidence.json',evidence+'\n');
 console.log('PostgreSQL main-baseline schema evidence SHA256:',
   createHash('sha256').update(evidence).digest('hex'),'records:',parsed.length,'migrations:',files.length);
