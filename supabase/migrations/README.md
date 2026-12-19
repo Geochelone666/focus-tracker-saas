@@ -68,3 +68,8 @@ These versions were reassigned before release to avoid collisions with main's `2
 ## Offline migration drift check (Sprint 02)
 
 The migration registry in production has historically used different version identifiers from some committed filenames (Issue #55). Before planning a future deployment, follow [the offline, read-only inventory preflight](../../docs/migration-drift-preflight.md). CI checks local migration filename integrity and runs fixture tests only; it does **not** compare production or authorize a migration. Do not run production `supabase db push` or repair the registry before a separately reviewed full reconciliation.
+
+
+## Device-limit trigger function ACL hardening (20261219000000)
+
+The SECURITY DEFINER `public.limit_push_devices()` function is called by the table trigger, not exposed as a browser RPC. This forward migration revokes direct EXECUTE from PUBLIC/anon/authenticated and retains trusted postgres/service_role execution. It preserves the trigger and device registration behavior. The regression `supabase/tests/push_trigger_privileges.sql` checks both the ACL and trigger registration. This is a current-state hardening migration; it is **not** claimed to be the original SQL behind hosted registry row `20261023213717`.

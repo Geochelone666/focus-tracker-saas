@@ -192,3 +192,10 @@ This proves scheduler SQL invocations succeeded, not that the mobile HTTP dispat
 - Registry row `20261026000726_enable_focus_expired_countdown_cron` corresponds to `supabase/focus-countdown-cron.sql`, not a numbered migration.
 - The current operational scripts are present in main and unchanged in the candidate baseline. Their runtime health is verified; their exact historical registry insertion provenance is not byte-for-byte reconstructed.
 - No SQL, cron schedule, extension, Vault secret, production schema or migration registry was changed.
+
+
+## Forward hardening for device-limit trigger ACL — 2026-12-19
+
+Repository history/branch inspection did not recover the exact original SQL for hosted registry row `20261023213717_restrict_push_device_trigger_execution`. The candidate now adds a new, idempotent forward migration `20261219000000_restrict_push_device_trigger_execution.sql` to reproduce the **observed current ACL state** on a clean replay: revoke direct EXECUTE from PUBLIC/anon/authenticated; retain postgres/service_role; leave the trigger installed. A dedicated SQL regression checks both browser-role denial and trigger existence. This is deliberately a new forward migration and is not represented as byte-identical provenance for the historical hosted row. The original row remains separately classified as historical source not recovered.
+
+This migration must pass the exact candidate PostgreSQL 17 replay before it is treated as tested. No production SQL was executed.
