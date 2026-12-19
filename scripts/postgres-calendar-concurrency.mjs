@@ -43,6 +43,7 @@ sqlFile(resolve('supabase/tests/time_blocks.sql'));
 sqlFile(resolve('supabase/tests/privacy_access_controls.sql'));
 sqlFile(resolve('supabase/tests/account_deletion.sql'));
 sqlFile(resolve('supabase/tests/calendar_plan_ledger.sql'));
+sqlFile(resolve('supabase/tests/calendar_receipt_provenance_history.sql'));
 sqlFile(resolve('supabase/tests/calendar_preview_snapshot.sql'));
 sqlFile(resolve('supabase/tests/calendar_task_lock_controls.sql'));
 sqlFile(resolve('supabase/tests/execution_recovery.sql'));
