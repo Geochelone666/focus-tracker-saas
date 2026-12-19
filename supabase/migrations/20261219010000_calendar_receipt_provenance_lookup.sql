@@ -19,7 +19,10 @@ tasks as materialized (
   from tasks s
   cross join owner o
   cross join lateral (
-    select r.id as receipt_id
+    -- Aggregate the small GIN-filtered candidate set instead of ordering the
+    -- entire owner receipt history for every task. HAVING preserves the
+    -- previous zero-row behavior when no exact provenance match exists.
+    select (array_agg(r.id order by r.confirmed_revision desc))[1] as receipt_id
     from public.calendar_plan_receipts r
     where r.user_id=o.id and r.status='confirmed'
       and r.after_rows @> jsonb_build_array(jsonb_build_object('id',s.id))
@@ -28,8 +31,7 @@ tasks as materialized (
         where (a->>'id')::uuid=s.id
           and (a->>'updated_at')::timestamptz=s.updated_at
       )
-    order by r.confirmed_revision desc
-    limit 1
+    having count(*)>0
   ) matched_receipt
 ), history as materialized (
   -- Return only bounded per-task aggregates, never raw focus-session rows/notes.
