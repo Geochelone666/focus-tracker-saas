@@ -2,8 +2,10 @@
 -- The partial GIN index makes per-task receipt lookup selective without loading
 -- the entire ledger into each bounded owner snapshot.
 begin;
-create index if not exists calendar_receipts_confirmed_after_rows_gin
-  on public.calendar_plan_receipts using gin (after_rows jsonb_path_ops)
+create schema if not exists extensions;
+create extension if not exists btree_gin with schema extensions;
+create index if not exists calendar_receipts_owner_after_rows_gin
+  on public.calendar_plan_receipts using gin (user_id extensions.uuid_ops, after_rows jsonb_path_ops)
   where status='confirmed';
 
 create or replace function public.calendar_preview_snapshot() returns jsonb
@@ -17,26 +19,17 @@ tasks as materialized (
   from tasks s
   cross join owner o
   cross join lateral (
-    -- Apply the selective GIN lookup and latest-revision limit before the
-    -- explicit owner check. schedule IDs are globally unique primary keys;
-    -- retaining the owner predicate outside the limited subquery prevents
-    -- cross-owner matches while keeping it from steering the planner toward
-    -- a full owner/revision index scan for every task.
-    select candidate.id as receipt_id
-    from (
-      select r.id,r.user_id,r.confirmed_revision
-      from public.calendar_plan_receipts r
-      where r.status='confirmed'
-        and r.after_rows @> jsonb_build_array(jsonb_build_object('id',s.id))
-        and exists (
-          select 1 from jsonb_array_elements(r.after_rows) a
-          where (a->>'id')::uuid=s.id
-            and (a->>'updated_at')::timestamptz=s.updated_at
-        )
-      order by r.confirmed_revision desc
-      limit 1
-    ) candidate
-    where candidate.user_id=o.id
+    select r.id as receipt_id
+    from public.calendar_plan_receipts r
+    where r.user_id=o.id and r.status='confirmed'
+      and r.after_rows @> jsonb_build_array(jsonb_build_object('id',s.id))
+      and exists (
+        select 1 from jsonb_array_elements(r.after_rows) a
+        where (a->>'id')::uuid=s.id
+          and (a->>'updated_at')::timestamptz=s.updated_at
+      )
+    order by r.confirmed_revision desc
+    limit 1
   ) matched_receipt
 ), history as materialized (
   -- Return only bounded per-task aggregates, never raw focus-session rows/notes.
