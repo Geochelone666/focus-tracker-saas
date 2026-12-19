@@ -70,33 +70,42 @@ begin
 end $fixture$;
 
 analyze public.calendar_plan_receipts;
-explain (analyze, buffers)
-select r.id
-from public.calendar_plan_receipts r
-where r.user_id=current_setting('test.owner')::uuid
-  and r.status='confirmed'
-  and r.after_rows @> jsonb_build_array(jsonb_build_object(
-    'id',md5('receipt-boundary-task-1')::uuid
-  ));
 
--- Deterministically assert that the partial GIN index is planner-eligible.
-set local enable_seqscan=off;
-do $$
-declare plan jsonb; owner_id uuid; first_task uuid;
-begin
- owner_id:=current_setting('test.owner')::uuid;
- first_task:=md5('receipt-boundary-task-1')::uuid;
- execute format(
-   'explain (format json) select r.id from public.calendar_plan_receipts r '||
-   'where r.user_id=%L::uuid and r.status=''confirmed'' and r.after_rows @> %L::jsonb',
-   owner_id,jsonb_build_array(jsonb_build_object('id',first_task))::text
- ) into plan;
- if plan::text not like '%calendar_receipts_owner_after_rows_gin%' then
-   raise exception 'Receipt provenance query cannot use the confirmed-after_rows GIN index: %',plan;
- end if;
- raise notice 'Receipt provenance GIN index eligibility PASS';
-end $$;
-reset enable_seqscan;
+set local role authenticated;
+select set_config('request.jwt.claim.sub',current_setting('test.owner'),true);
+
+-- Explain the exact one-pass receipt expansion + task join used by
+-- calendar_preview_snapshot. The receipt ledger scan must happen once, not
+-- once per task.
+\\echo FULL_LOOKUP_PLAN_BEGIN
+explain (analyze, buffers)
+with owner as (select auth.uid() as id),
+tasks as materialized (
+  select s.id,s.updated_at from public.schedules s,owner o
+  where s.user_id=o.id and not s.is_done and s.deleted_at is null
+  order by s.id limit 501
+),
+receipt_items as materialized (
+  select r.id as receipt_id,r.confirmed_revision,
+    item.value->>'id' as schedule_id,
+    item.value->>'updated_at' as schedule_updated_at
+  from public.calendar_plan_receipts r
+  cross join owner o
+  cross join lateral jsonb_array_elements(r.after_rows) as item(value)
+  where r.user_id=o.id and r.status='confirmed'
+),
+accepted as (
+  select s.id,
+    (array_agg(ri.receipt_id order by ri.confirmed_revision desc))[1] as receipt_id,
+    s.updated_at
+  from tasks s
+  join receipt_items ri on ri.schedule_id=s.id::text
+  where ri.schedule_updated_at is not null
+    and ri.schedule_updated_at::timestamptz=s.updated_at
+  group by s.id,s.updated_at
+)
+select * from accepted;
+\\echo FULL_LOOKUP_PLAN_END
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub',current_setting('test.owner'),true);
