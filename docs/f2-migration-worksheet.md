@@ -58,8 +58,8 @@ This section supersedes the earlier worksheet statement that no live metadata wa
 | `20260930003353` | `enforce_session_skill_ownership` | probable alias of `20260930002658_enforce_session_skill_ownership.sql` | Owner policy effects exist; local/remote version mismatch remains. |
 | `20261023213717` | `restrict_push_device_trigger_execution` | no same-purpose standalone migration file | `limit_push_devices` is SECURITY DEFINER and executable only by postgres/service_role; effect present, source migration absent locally. |
 | `20261023214723` | `enable_mobile_push_scheduler_extensions` | no same-purpose standalone migration file | `pg_cron` 1.6.4 and `pg_net` 0.19.5 installed; mobile dispatch cron job exists. |
-| `20261024042728` | `widen_mobile_reminder_catchup_window` | possible combined mapping to `20261024010000_push_catchup_window.sql` | Current `claim_push_reminders` body is present; two remote rows may represent separate revisions not preserved as separate local files. |
-| `20261024042740` | `align_mobile_push_delivery_catchup` | possible combined mapping to `20261024010000_push_catchup_window.sql` | Current `check_push_delivery` body is present; exact one-to-one provenance is unproven. |
+| `20261024042728` | `widen_mobile_reminder_catchup_window` | confirmed effect mapping to `20261024010000_push_catchup_window.sql` | `claim_push_reminders(timestamptz,integer)` definition hash exactly matches the hosted function (`42bcb7a662e1ac672fcde2db84a5a1d4`). |
+| `20261024042740` | `align_mobile_push_delivery_catchup` | confirmed effect mapping to `20261024010000_push_catchup_window.sql` | `check_push_delivery(uuid,uuid,timestamptz)` definition hash exactly matches the hosted function (`e54cb480278ef9af3351d16308eca0eb`). |
 | `20261024050644` | `optimize_push_delivery_index_and_device_rls` | probable alias of `20261024020000_push_policy_and_index.sql` | `push_deliveries_schedule_idx` exists; push-device owner policy/indexes exist. |
 | `20261024052120` | `revoke_public_auth_trigger_execution` | probable alias of `20261024030000_lock_down_auth_trigger.sql` | `handle_new_user` EXECUTE ACL is postgres/service_role only. |
 | `20261025044752` | `focus_v1_20261025000000_state` | alias of `20261025000000_focus_state.sql` | Focus state columns and guard routine/trigger exist. |
@@ -257,7 +257,7 @@ The main application schema now has reproducible effect-level evidence for its c
 1. Preserve the intentional F2 `edit_schedule` revocation and verify all supported clients continue through the replacement write paths.
 2. Keep the `limit_push_devices` forward ACL migration as a tested reconstruction, not historical provenance.
 3. Retain the two scheduler SQL scripts as operational deployment assets; do not invent numbered aliases for their historical registry rows.
-4. Resolve the two-to-one catch-up history (`widen_mobile_reminder_catchup_window` and `align_mobile_push_delivery_catchup`) with effect-level evidence and a reviewed provenance disposition.
+4. Preserve the two-to-one catch-up provenance distinction: both remote effects are now confirmed in the consolidated local `20261024010000_push_catchup_window.sql` by exact live function-definition hashes, but the original separate historical SQL sources/registry insertion provenance are not byte-for-byte reconstructed.
 5. Complete the disposable hosted reconciliation rehearsal and two-GoTrue-owner acceptance before release.
 
 No hosted DDL, production migration, registry repair, cron modification, feature-flag change, or deployment was performed.
