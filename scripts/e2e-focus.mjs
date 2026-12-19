@@ -393,6 +393,8 @@ try {
   const future=new Date(Date.now()+86400000*3).toISOString().slice(0,10);
   await a.setViewportSize({width:390,height:844});
   await a.goto(base+'/calendar/smart-plan');
+  await a.getByRole('note',{name:'External calendar availability'}).getByText('External calendars are not connected.',{exact:false}).waitFor();
+  await a.getByRole('note',{name:'External calendar availability'}).getByText(/Google Calendar, Outlook and other external busy events are not checked/).waitFor();
   assert.equal(await a.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Calendar',exact:true}).getAttribute('aria-current'),'location');
   assert.equal(await a.getByRole('button',{name:'Generate preview',exact:true}).isDisabled(),true);
   await a.getByRole('button',{name:'Save work hours',exact:true}).click();
