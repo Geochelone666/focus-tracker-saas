@@ -107,36 +107,6 @@ accepted as (
 select * from accepted;
 \\echo FULL_LOOKUP_PLAN_END
 
-set local role authenticated;
-select set_config('request.jwt.claim.sub',current_setting('test.owner'),true);
-
--- Explain the exact per-task lateral lookup shape used by
--- calendar_preview_snapshot, not only a single stand-alone GIN probe.
-\echo FULL_LOOKUP_PLAN_BEGIN
-explain (analyze, buffers)
-with owner as (select auth.uid() as id),
-tasks as materialized (
-  select s.id,s.updated_at from public.schedules s,owner o
-  where s.user_id=o.id and not s.is_done and s.deleted_at is null
-  order by s.id limit 501
-)
-select s.id,matched_receipt.receipt_id,s.updated_at
-from tasks s
-cross join owner o
-cross join lateral (
-  select (array_agg(r.id order by r.confirmed_revision desc))[1] as receipt_id
-  from public.calendar_plan_receipts r
-  where r.user_id=o.id and r.status='confirmed'
-    and r.after_rows @> jsonb_build_array(jsonb_build_object('id',s.id))
-    and exists (
-      select 1 from jsonb_array_elements(r.after_rows) a
-      where (a->>'id')::uuid=s.id
-        and (a->>'updated_at')::timestamptz=s.updated_at
-    )
-  having count(*)>0
-) matched_receipt;
-\echo FULL_LOOKUP_PLAN_END
-
 do $snap$
 declare snapshot jsonb; first_task uuid; first_receipt uuid; last_receipt uuid;
 begin
