@@ -220,3 +220,10 @@ Candidate head `43391fe4556d86fda64b21e2e15479b8414569ca` passed all five exact-
 The candidate remains Draft PR #99 and default-off. This CI run replays the candidate migrations against disposable PostgreSQL 17 and exercises local two-identity SQL/RLS fixtures; it does not establish hosted GoTrue two-account acceptance. The connected production Supabase project remains unchanged: fresh read-only inspection still reports 17 migration registry rows and no candidate Smart Calendar ledger, confirmation/undo, lock or work-preference schema. The 39-file candidate migration set therefore remains unreconciled against hosted history. Do not enable the Preview flag while Preview is bound to the production-linked Supabase project.
 
 No production DDL, migration registry repair, feature-flag change, merge or deployment was performed. Remaining gates: reviewed 39-file/17-row migration provenance plus disposable reconciliation rehearsal; independent Issue #74 contract/security/design acceptance; hosted two-owner GoTrue/PostgREST test; and branch-scoped isolated Preview acceptance.
+
+## Exact candidate CI rerun — 2026-12-19 07:00 UTC
+
+Candidate head `315306bc106dfc6f1f8c1f0d62b5d8679289698801` completed Actions run [50457098543](https://github.com/Geochelone666/focus-tracker-saas/actions/runs/50457098543) successfully. Jobs `ci`, `mobile`, `postgres-calendar`, and `e2e` all concluded `success`; the Vercel Preview integration check also succeeded. PR #99 remains Draft and default-off. This is disposable PostgreSQL 17 / CI evidence, not hosted GoTrue two-owner acceptance. Hosted production migration history remains 17 rows and does not contain the 14 Smart Calendar/other candidate migrations. No production changes, feature-flag changes, merge or deployment were performed.
+
+The next migration work is a source/effect reconciliation, not registry repair. Fresh read-only SQL inspected the hosted definitions and ACLs for push, auth-trigger, integration and countdown routines plus both active cron job records. Details are in `docs/f2-migration-worksheet.md`.
+
