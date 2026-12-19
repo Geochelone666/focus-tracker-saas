@@ -17,10 +17,19 @@ tasks as materialized (
   from tasks s
   cross join owner o
   cross join lateral (
+    -- Materialize the selective JSONB GIN candidate set before applying the
+    -- owner/order filters. Without this boundary PostgreSQL may prefer the
+    -- owner/revision B-tree and scan the owner's entire receipt history once
+    -- per task when the matching receipt is old.
+    with candidate_receipts as materialized (
+      select r.id,r.user_id,r.confirmed_revision,r.after_rows
+      from public.calendar_plan_receipts r
+      where r.status='confirmed'
+        and r.after_rows @> jsonb_build_array(jsonb_build_object('id',s.id))
+    )
     select r.id as receipt_id
-    from public.calendar_plan_receipts r
-    where r.user_id=o.id and r.status='confirmed'
-      and r.after_rows @> jsonb_build_array(jsonb_build_object('id',s.id))
+    from candidate_receipts r
+    where r.user_id=o.id
       and exists (
         select 1 from jsonb_array_elements(r.after_rows) a
         where (a->>'id')::uuid=s.id
