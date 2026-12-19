@@ -49,7 +49,25 @@ begin
           'id',md5('receipt-noise-task-'||g)::uuid,'updated_at',statement_timestamp())),
         'confirmed'
  from generate_series(1,10000) g;
-end $$;
+
+ -- Also stress the exact owner-scoped lookup with 10k receipts belonging to
+ -- the same owner. Other-owner noise alone can make the B-tree owner index look
+ -- artificially selective while hiding per-owner ledger growth.
+ update public.calendar_plan_state set revision=10201 where user_id=owner_id;
+ insert into public.calendar_plan_drafts(id,user_id,base_revision,timezone,changes,availability)
+ select md5('receipt-same-owner-noise-draft-'||g)::uuid,owner_id,201+g-1,
+        'America/Toronto','[]'::jsonb,'[]'::jsonb
+ from generate_series(1,10000) g;
+ insert into public.calendar_plan_receipts
+   (id,user_id,draft_id,request_id,confirmed_revision,before_rows,after_rows,status)
+ select md5('receipt-same-owner-noise-receipt-'||g)::uuid,owner_id,
+        md5('receipt-same-owner-noise-draft-'||g)::uuid,
+        md5('receipt-same-owner-noise-request-'||g)::uuid,201+g,'[]'::jsonb,
+        jsonb_build_array(jsonb_build_object(
+          'id',md5('receipt-same-owner-noise-task-'||g)::uuid,'updated_at',statement_timestamp())),
+        'confirmed'
+ from generate_series(1,10000) g;
+end $;
 
 analyze public.calendar_plan_receipts;
 explain (analyze, buffers)
@@ -116,7 +134,7 @@ begin
  first_receipt:=md5('receipt-boundary-receipt-1')::uuid;
  last_receipt:=md5('receipt-boundary-receipt-201')::uuid;
  snapshot:=public.calendar_preview_snapshot();
- if snapshot->>'version_id' is distinct from last_receipt::text then
+ if snapshot->>'version_id' is distinct from md5('receipt-same-owner-noise-receipt-10000')::uuid::text then
    raise exception 'Global latest receipt token was not preserved';
  end if;
  if jsonb_array_length(snapshot->'accepted_blocks')<>201 then
