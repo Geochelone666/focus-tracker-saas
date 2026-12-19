@@ -77,7 +77,7 @@ select set_config('request.jwt.claim.sub',current_setting('test.owner'),true);
 -- Explain the exact one-pass receipt expansion + task join used by
 -- calendar_preview_snapshot. The receipt ledger scan must happen once, not
 -- once per task.
-\\echo FULL_LOOKUP_PLAN_BEGIN
+\echo FULL_LOOKUP_PLAN_BEGIN
 explain (analyze, buffers)
 with owner as (select auth.uid() as id),
 tasks as materialized (
@@ -105,7 +105,7 @@ accepted as (
   group by s.id,s.updated_at
 )
 select * from accepted;
-\\echo FULL_LOOKUP_PLAN_END
+\echo FULL_LOOKUP_PLAN_END
 
 do $snap$
 declare snapshot jsonb; first_task uuid; first_receipt uuid; last_receipt uuid;
