@@ -224,6 +224,41 @@ assert.equal(sql("select revision from public.calendar_plan_state where user_id=
 assert.equal(sql("select scheduled_date is null and updated_at='"+workStamp+"'::timestamptz from public.schedules where id='"+workTask+"';"),'t');
 console.log('PostgreSQL work hours race: lock wait observed, stale confirmation rejected and task/ledger changes rolled back');
 
+
+// Reverse-order regression: a confirmation-style transaction takes the owner
+// advisory lock first, then a task row. A direct legacy writer must wait at its
+// statement trigger before acquiring any task tuple lock; otherwise this is the
+// lock inversion that can deadlock confirmation against mutate_schedule.
+const orderHolder=spawn('psql',args,{env:{...env,PGAPPNAME:'focus_order_holder'},stdio:['pipe','pipe','pipe']});
+let orderOut='',orderErr='';
+orderHolder.stdout.on('data',d=>orderOut+=d);orderHolder.stderr.on('data',d=>orderErr+=d);
+orderHolder.stdin.write('begin;\n'+authSql+
+ "select pg_advisory_xact_lock(pg_catalog.hashtextextended('"+owner+"'::text,1029));\n"+
+ "select id from public.schedules where id='"+selected+"' and user_id='"+owner+"' for update;\n"+
+ "select 'OWNER_ROW_READY';\n");
+await until(()=>orderOut.includes('OWNER_ROW_READY'));
+const directWriter=spawn('psql',args,{env:{...env,PGAPPNAME:'focus_direct_writer'},stdio:['pipe','pipe','pipe']});
+let directOut='',directErr='',directExit=null;
+directWriter.stdout.on('data',d=>directOut+=d);directWriter.stderr.on('data',d=>directErr+=d);
+directWriter.on('exit',code=>directExit=code);
+directWriter.stdin.end('begin;\n'+authSql+
+ "update public.schedules set title=title||' [serialized]' where id='"+selected+"' and user_id='"+owner+"';\ncommit;\n");
+let advisoryWait=false,tupleLocks=0;const orderLimit=Date.now()+8000;
+while(Date.now()<orderLimit&&!advisoryWait&&directExit===null){
+ advisoryWait=Number(sql("select count(*) from pg_stat_activity where application_name='focus_direct_writer' and wait_event_type='Lock' and wait_event='advisory';"))>0;
+ tupleLocks=Number(sql("select count(*) from pg_locks l join pg_stat_activity a on a.pid=l.pid join pg_class c on c.oid=l.relation where a.application_name='focus_direct_writer' and c.relname='schedules' and l.locktype='tuple' and l.granted;"));
+ if(!advisoryWait)await new Promise(r=>setTimeout(r,100));
+}
+assert.equal(advisoryWait,true,'Direct schedule writer must wait on the owner advisory lock before row locking');
+assert.equal(tupleLocks,0,'Direct writer must not hold a schedule tuple lock while waiting for owner gate');
+orderHolder.stdin.end('commit;\n');
+await until(()=>directExit!==null);
+assert.equal(orderErr,'');assert.equal(directErr,'');assert.equal(directExit,0,'Serialized direct writer should commit after owner lock release');
+assert.match(sql("select title from public.schedules where id='"+selected+"';"),/\[serialized\]/);
+const mutateDef=sql("select pg_get_functiondef('public.mutate_schedule(uuid,timestamptz,jsonb,boolean,jsonb)'::regprocedure);");
+assert.ok(mutateDef.indexOf('pg_advisory_xact_lock')<mutateDef.indexOf('for update'),'mutate_schedule must acquire owner lock before its first row lock');
+console.log('PostgreSQL reverse-order lock regression: advisory wait observed before tuple lock; direct writer committed; mutate_schedule lock order verified');
+
 // Remove newer entrypoints before the original B03-only rollback rehearsal.
 sql('drop trigger calendar_receipt_work_hours on public.calendar_plan_receipts; drop function public.guard_calendar_receipt_work_hours(); drop function public.stage_calendar_preview(jsonb,jsonb,bigint,text,jsonb); drop function public.set_calendar_task_lock(uuid,timestamptz,timestamptz,boolean); drop function public.stage_calendar_preview(jsonb,jsonb,bigint,text); drop function public.calendar_preview_snapshot();');
 const beforeRollback=sql("select coalesce(jsonb_agg(jsonb_build_object('id',id,'user_id',user_id,'scheduled_time',scheduled_time) order by id),'[]'::jsonb)::text from public.schedules;");
