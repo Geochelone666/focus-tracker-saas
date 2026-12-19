@@ -1,12 +1,7 @@
 -- Preserve accepted task provenance beyond the former 200-receipt scan window.
--- The partial GIN index makes per-task receipt lookup selective without loading
--- the entire ledger into each bounded owner snapshot.
+-- Expand the owner's confirmed receipt ledger once, then hash-join task IDs;
+-- avoid O(active_tasks × receipt_history) correlated receipt scans.
 begin;
-create schema if not exists extensions;
-create extension if not exists btree_gin with schema extensions;
-create index if not exists calendar_receipts_owner_after_rows_gin
-  on public.calendar_plan_receipts using gin (user_id extensions.uuid_ops, after_rows jsonb_path_ops)
-  where status='confirmed';
 
 create or replace function public.calendar_preview_snapshot() returns jsonb
 language sql stable security invoker set search_path='' as $$
@@ -14,25 +9,25 @@ with owner as (select auth.uid() as id),
 tasks as materialized (
   select s.* from public.schedules s, owner o
   where s.user_id=o.id and not s.is_done and s.deleted_at is null order by s.id limit 501
-), accepted as (
-  select s.id, matched_receipt.receipt_id, s.updated_at
-  from tasks s
+),
+receipt_items as materialized (
+  select r.id as receipt_id,r.confirmed_revision,
+    item.value->>'id' as schedule_id,
+    item.value->>'updated_at' as schedule_updated_at
+  from public.calendar_plan_receipts r
   cross join owner o
-  cross join lateral (
-    -- Aggregate the small GIN-filtered candidate set instead of ordering the
-    -- entire owner receipt history for every task. HAVING preserves the
-    -- previous zero-row behavior when no exact provenance match exists.
-    select (array_agg(r.id order by r.confirmed_revision desc))[1] as receipt_id
-    from public.calendar_plan_receipts r
-    where r.user_id=o.id and r.status='confirmed'
-      and r.after_rows @> jsonb_build_array(jsonb_build_object('id',s.id))
-      and exists (
-        select 1 from jsonb_array_elements(r.after_rows) a
-        where (a->>'id')::uuid=s.id
-          and (a->>'updated_at')::timestamptz=s.updated_at
-      )
-    having count(*)>0
-  ) matched_receipt
+  cross join lateral jsonb_array_elements(r.after_rows) as item(value)
+  where r.user_id=o.id and r.status='confirmed'
+),
+accepted as (
+  select s.id,
+    (array_agg(ri.receipt_id order by ri.confirmed_revision desc))[1] as receipt_id,
+    s.updated_at
+  from tasks s
+  join receipt_items ri on ri.schedule_id=s.id::text
+  where ri.schedule_updated_at is not null
+    and ri.schedule_updated_at::timestamptz=s.updated_at
+  group by s.id,s.updated_at
 ), history as materialized (
   -- Return only bounded per-task aggregates, never raw focus-session rows/notes.
   select f.schedule_id, sum(f.duration_sec)::numeric as total_seconds,
