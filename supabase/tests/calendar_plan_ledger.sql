@@ -141,8 +141,8 @@ begin
     raise exception 'Foreign draft was confirmed';
   exception when insufficient_privilege then null; end;
   perform set_config('request.jwt.claim.sub',current_setting('test.owner'),true);
-end $;
-do $
+end $$;
+do $$
 declare
   stamp timestamptz;
   draft_id uuid;
@@ -187,5 +187,5 @@ begin
     or snapshot->>'version_id'<>second_receipt::text then
     raise exception 'Undo did not preserve older accepted task provenance or latest mutation token';
   end if;
-end $;
+end $$;
 rollback;
