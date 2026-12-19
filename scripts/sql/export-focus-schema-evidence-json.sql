@@ -19,12 +19,12 @@ with relations as (
   from relations r
   join pg_catalog.pg_attribute a on a.attrelid=r.oid
   left join pg_catalog.pg_attrdef d on d.adrelid=r.oid and d.adnum=a.attnum
-  where a.attnum>0 and not a.attisdropped
+  where a.attnum>0 and not a.attisdropped and r.schema_name <> 'auth'
   union all
   select 'constraint',r.schema_name,r.object_name,c.conname,
     jsonb_build_object('validated',c.convalidated,
       'definition_hash',md5(pg_catalog.pg_get_constraintdef(c.oid)))
-  from relations r join pg_catalog.pg_constraint c on c.conrelid=r.oid
+  from relations r join pg_catalog.pg_constraint c on c.conrelid=r.oid where r.schema_name <> 'auth'
   union all
   select 'index',r.schema_name,r.object_name,c.relname,
     jsonb_build_object('valid',i.indisvalid,
@@ -32,6 +32,7 @@ with relations as (
   from relations r
   join pg_catalog.pg_index i on i.indrelid=r.oid
   join pg_catalog.pg_class c on c.oid=i.indexrelid
+  where r.schema_name <> 'auth'
   union all
   select 'trigger',r.schema_name,r.object_name,t.tgname,
     jsonb_build_object('enabled',t.tgenabled,
@@ -64,6 +65,7 @@ with relations as (
       'delete',pg_catalog.has_table_privilege(roles.role_name,r.oid,'DELETE'))
   from relations r
   cross join (values ('anon'),('authenticated'),('service_role')) as roles(role_name)
+  where r.schema_name <> 'auth'
   union all
   select 'extension',n.nspname,e.extname,e.extversion,
     jsonb_build_object('owner',pg_catalog.pg_get_userbyid(e.extowner))
