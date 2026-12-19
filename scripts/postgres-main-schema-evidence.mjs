@@ -31,7 +31,7 @@ sql([
   'grant execute on function auth.uid() to anon,authenticated;',
   'alter default privileges in schema public grant all on tables to anon,authenticated,service_role;',
   'alter default privileges in schema public grant execute on functions to anon,authenticated,service_role;'
-].join('\\n'));
+].join('\n'));
 
 const migrationsDir=resolve(process.argv[2]||'main-baseline/supabase/migrations');
 const files=readdirSync(migrationsDir).filter(name=>name.endsWith('.sql')).sort();
