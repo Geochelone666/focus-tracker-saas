@@ -6,7 +6,7 @@ with relations as (
   from pg_catalog.pg_class c
   join pg_catalog.pg_namespace n on n.oid=c.relnamespace
   where c.relkind in ('r','p','v','m')
-    and (n.nspname='public' or (n.nspname='auth' and c.relname='users'))
+    and (n.nspname in ('public','focus_internal') or (n.nspname='auth' and c.relname='users'))
 ), evidence as (
   select 'relation'::text as kind,schema_name,object_name,''::text as member,
     jsonb_build_object('rls_enabled',rls_enabled,'rls_forced',rls_forced) as details
@@ -55,7 +55,7 @@ with relations as (
       'service_role_execute',pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE'))
   from pg_catalog.pg_proc p
   join pg_catalog.pg_namespace n on n.oid=p.pronamespace
-  where n.nspname='public' and p.prokind in ('f','p')
+  where n.nspname in ('public','focus_internal') and p.prokind in ('f','p')
   union all
   select 'table_access',r.schema_name,r.object_name,roles.role_name,
     jsonb_build_object(
@@ -66,6 +66,13 @@ with relations as (
   from relations r
   cross join (values ('anon'),('authenticated'),('service_role')) as roles(role_name)
   where r.schema_name <> 'auth'
+  union all
+  select 'schema_access',n.nspname,n.nspname,roles.role_name,
+    jsonb_build_object('usage',pg_catalog.has_schema_privilege(roles.role_name,n.oid,'USAGE'),
+      'create',pg_catalog.has_schema_privilege(roles.role_name,n.oid,'CREATE'))
+  from pg_catalog.pg_namespace n
+  cross join (values ('anon'),('authenticated'),('service_role')) as roles(role_name)
+  where n.nspname in ('public','auth','focus_internal')
   union all
   select 'extension',n.nspname,e.extname,e.extversion,
     jsonb_build_object('owner',pg_catalog.pg_get_userbyid(e.extowner))
