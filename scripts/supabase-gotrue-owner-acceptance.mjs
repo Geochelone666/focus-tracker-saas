@@ -147,6 +147,30 @@ try {
   assert.deepEqual(sessionsA.data.map(row => row.user_id), [ownerAId]);
   assert.deepEqual(sessionsB.data.map(row => row.user_id), [ownerBId]);
 
+  // Anonymous API role: RLS must hide every owner-scoped row even where SELECT is granted.
+  const anonymous = createClient(url, anonKey, authOptions);
+  const anonymousReadableTables = [
+    'profiles', 'projects', 'schedules', 'skills', 'focus_sessions', 'daily_reflections',
+  ];
+  for (const table of anonymousReadableTables) {
+    const { data, error } = await anonymous.from(table).select('*').limit(100);
+    ok(`Anonymous ${table} read`, error);
+    assert.deepEqual(data, [], `Anonymous role must not read rows from ${table}`);
+  }
+
+  // Sensitive tables have no anon SELECT grant; the narrow token RPC is the intended entry point.
+  for (const table of ['integration_tokens', 'integration_activity', 'push_devices']) {
+    const { error } = await anonymous.from(table).select('*').limit(1);
+    assert.ok(error, `Anonymous role must not directly read ${table}`);
+  }
+  const anonymousRpc = await anonymous.rpc('integration_api', {
+    p_token: 'invalid',
+    p_operation: 'list_schedules',
+    p_data: {},
+  });
+  ok('Anonymous integration API invalid-token response', anonymousRpc.error);
+  assert.equal(anonymousRpc.data?.status, 401, 'The anonymous RPC must reject invalid bearer tokens');
+
   const [finalA, finalB] = await Promise.all([
     ownerA.client.from('schedules').select('title').eq('id', scheduleA.id).single(),
     ownerB.client.from('schedules').select('title').eq('id', scheduleB.id).single(),
