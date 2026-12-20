@@ -293,6 +293,16 @@ await assertStatementGate('calendar_task_locks',
 sql("delete from public.calendar_task_locks where schedule_id='"+selected+"' and user_id='"+owner+"';");
 console.log('PostgreSQL statement owner-gate regressions: focus-session INSERT and task-lock INSERT both wait before tuple locks and commit after owner lock release');
 
+// Trusted service-role maintenance has no single auth.uid(). It must not take
+// per-row owner locks after acquiring tuple locks in a multi-owner statement.
+sql("set role service_role;\n"+
+ "insert into public.schedules(id,user_id,title,estimated_minutes) values"+
+ "('f3577777-7777-4777-8777-777777777777','"+owner+"','Service maintenance A',30),"+
+ "('f3588888-8888-4888-8888-888888888888','"+other+"','Service maintenance B',30);\nreset role;");
+assert.equal(sql("select count(*) from public.schedules where id in ('f3577777-7777-4777-8777-777777777777','f3588888-8888-4888-8888-888888888888');"),'2');
+sql("delete from public.schedules where id in ('f3577777-7777-4777-8777-777777777777','f3588888-8888-4888-8888-888888888888');");
+console.log('PostgreSQL trusted maintenance regression: service-role multi-owner INSERT bypasses user-scoped advisory locks explicitly');
+
 // Remove newer entrypoints before the original B03-only rollback rehearsal.
 sql('drop trigger calendar_receipt_work_hours on public.calendar_plan_receipts; drop function public.guard_calendar_receipt_work_hours(); drop function public.stage_calendar_preview(jsonb,jsonb,bigint,text,jsonb); drop function public.set_calendar_task_lock(uuid,timestamptz,timestamptz,boolean); drop function public.stage_calendar_preview(jsonb,jsonb,bigint,text); drop function public.calendar_preview_snapshot();');
 const beforeRollback=sql("select coalesce(jsonb_agg(jsonb_build_object('id',id,'user_id',user_id,'scheduled_time',scheduled_time) order by id),'[]'::jsonb)::text from public.schedules;");

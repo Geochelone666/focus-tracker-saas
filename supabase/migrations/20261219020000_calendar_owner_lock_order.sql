@@ -30,6 +30,35 @@ create trigger calendar_task_lock_statement_write_gate
   for each statement execute function public.calendar_owner_statement_write_gate();
 revoke all on function public.calendar_owner_statement_write_gate() from public,anon,authenticated;
 
+-- Authenticated requests are serialized by the statement trigger above.
+-- Trusted service-role/database-owner maintenance has no single auth.uid();
+-- explicitly bypass row-level advisory acquisition rather than taking it
+-- after tuple locks in an ambiguous multi-owner batch.
+create or replace function public.calendar_owner_write_gate()
+returns trigger language plpgsql security definer set search_path='' as $
+declare owner_id uuid;
+begin
+  owner_id:=auth.uid();
+  if owner_id is null then
+    if tg_op='DELETE' then return old; end if;
+    return new;
+  end if;
+  if tg_table_name='schedules' and tg_op='UPDATE' then
+    if (new.scheduled_date,new.scheduled_time,new.estimated_minutes,new.is_done,new.deleted_at)
+         is not distinct from
+       (old.scheduled_date,old.scheduled_time,old.estimated_minutes,old.is_done,old.deleted_at)
+    then return new; end if;
+  elsif tg_table_name='focus_sessions' and tg_op='UPDATE' then
+    if (new.focus_status,new.ended_at,new.schedule_id)
+         is not distinct from (old.focus_status,old.ended_at,old.schedule_id)
+    then return new; end if;
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(owner_id::text,1029));
+  if tg_op='DELETE' then return old; end if;
+  return new;
+end $;
+revoke all on function public.calendar_owner_write_gate() from public,anon,authenticated;
+
 create or replace function public.mutate_schedule(p_id uuid,p_expected timestamptz,p_patch jsonb,p_future boolean default false,p_revisions jsonb default '{}')
 returns integer language plpgsql security invoker set search_path='' as $$
 declare original public.schedules%rowtype; item public.schedules%rowtype; changed public.schedules%rowtype;
