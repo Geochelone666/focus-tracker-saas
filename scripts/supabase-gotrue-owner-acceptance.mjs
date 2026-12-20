@@ -147,18 +147,18 @@ try {
   assert.deepEqual(sessionsA.data.map(row => row.user_id), [ownerAId]);
   assert.deepEqual(sessionsB.data.map(row => row.user_id), [ownerBId]);
 
-  // Anonymous API role: RLS must hide every owner-scoped row even where SELECT is granted.
+  // Anonymous API role must have no direct table privileges, even though RLS remains enabled.
+  // The narrow SECURITY DEFINER integration_api RPC is the only anonymous application entry point.
   const anonymous = createClient(url, anonKey, authOptions);
-  const anonymousReadableTables = [
+  const anonymousPrivateTables = [
     'profiles', 'projects', 'schedules', 'skills', 'focus_sessions', 'daily_reflections',
   ];
-  for (const table of anonymousReadableTables) {
+  for (const table of anonymousPrivateTables) {
     const { data, error } = await anonymous.from(table).select('*').limit(100);
-    ok(`Anonymous ${table} read`, error);
-    assert.deepEqual(data, [], `Anonymous role must not read rows from ${table}`);
+    assert.equal(error?.code, '42501', `Anonymous direct SELECT on ${table} must be denied at the privilege layer`);
+    assert.equal(data, null, `Anonymous direct SELECT on ${table} must return no data`);
   }
 
-  // Broad SQL grants are present on legacy tables; RLS must still reject anonymous writes.
   const anonymousScheduleInsert = await anonymous.from('schedules').insert({
     user_id: ownerAId,
     title: 'Anonymous forged schedule',
@@ -166,28 +166,28 @@ try {
     scheduled_time: '12:00:00',
     estimated_minutes: 20,
   });
-  assert.equal(anonymousScheduleInsert.error?.code, '42501', 'Anonymous schedule INSERT must be rejected by RLS');
+  assert.equal(anonymousScheduleInsert.error?.code, '42501', 'Anonymous schedule INSERT must be denied at the privilege layer');
 
   const anonymousSessionInsert = await anonymous.from('focus_sessions').insert({
     user_id: ownerAId,
     schedule_id: scheduleA.id,
     started_at: new Date().toISOString(),
   });
-  assert.equal(anonymousSessionInsert.error?.code, '42501', 'Anonymous focus-session INSERT must be rejected by RLS');
+  assert.equal(anonymousSessionInsert.error?.code, '42501', 'Anonymous focus-session INSERT must be denied at the privilege layer');
 
   const anonymousUpdate = await anonymous.from('schedules')
     .update({ title: 'Anonymous cross-owner modification' })
     .eq('id', scheduleA.id)
     .select('id');
-  ok('Anonymous schedule UPDATE', anonymousUpdate.error);
-  assert.deepEqual(anonymousUpdate.data, [], 'Anonymous UPDATE must not reach an owner row');
+  assert.equal(anonymousUpdate.error?.code, '42501', 'Anonymous schedule UPDATE must be denied at the privilege layer');
+  assert.equal(anonymousUpdate.data, null, 'Denied anonymous UPDATE must return no data');
 
   const anonymousDelete = await anonymous.from('schedules')
     .delete()
     .eq('id', scheduleA.id)
     .select('id');
-  ok('Anonymous schedule DELETE', anonymousDelete.error);
-  assert.deepEqual(anonymousDelete.data, [], 'Anonymous DELETE must not reach an owner row');
+  assert.equal(anonymousDelete.error?.code, '42501', 'Anonymous schedule DELETE must be denied at the privilege layer');
+  assert.equal(anonymousDelete.data, null, 'Denied anonymous DELETE must return no data');
 
   // Sensitive tables have no anon SELECT grant; the narrow token RPC is the intended entry point.
   for (const table of ['integration_tokens', 'integration_activity', 'push_devices']) {
