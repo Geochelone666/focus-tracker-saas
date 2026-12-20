@@ -73,3 +73,7 @@ The migration registry in production has historically used different version ide
 ## Device-limit trigger function ACL hardening (20261219000000)
 
 The SECURITY DEFINER `public.limit_push_devices()` function is called by the table trigger, not exposed as a browser RPC. This forward migration revokes direct EXECUTE from PUBLIC/anon/authenticated and retains trusted postgres/service_role execution. It preserves the trigger and device registration behavior. The regression `supabase/tests/push_trigger_privileges.sql` checks both the ACL and trigger registration. This is a current-state hardening migration; it is **not** claimed to be the original SQL behind hosted registry row `20261023213717`.
+
+## Anonymous owner-table grant hardening (20261220070000)
+
+`20261220070000_revoke_anon_owner_table_grants.sql` removes direct anonymous table privileges from the six private owner-scoped tables (`profiles`, `projects`, `schedules`, `skills`, `focus_sessions`, and `daily_reflections`). It deliberately preserves authenticated owner access, existing RLS policies, `public` schema USAGE, and anonymous EXECUTE on the narrowly scoped `integration_api(text,text,jsonb)` RPC. The migration contains catalog assertions so it fails if any of those access-boundary invariants are not met. Local GoTrue/PostgREST acceptance verifies that anonymous direct table operations are denied while the invalid-token integration RPC still returns HTTP-level status 401. This migration is not authorized for hosted production application.
