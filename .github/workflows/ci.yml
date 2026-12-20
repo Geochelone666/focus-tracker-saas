@@ -168,6 +168,13 @@ jobs:
           sudo apt-get install -y postgresql-client
       - name: Real two-connection calendar commit regression
         run: node scripts/postgres-calendar-concurrency.mjs
+      - name: Upload sanitized candidate schema evidence
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: f2-candidate-schema-evidence
+          path: test-artifacts/focus-schema-evidence.json
+          if-no-files-found: error
 
   # Reproduce the pre-F2 main baseline separately from the expanded candidate schema.
   postgres-main-baseline:
