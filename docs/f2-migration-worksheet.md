@@ -212,52 +212,7 @@ This migration must pass the exact candidate PostgreSQL 17 replay before it is t
 - **Still blocked:** historical mapping and object-effect reconciliation between 17 hosted registry rows and 40 local files; a disposable hosted reconciliation rehearsal; and real hosted two-GoTrue-owner acceptance. The green CI replay uses fixture identities and does not prove hosted registry parity or hosted GoTrue behavior.
 - No production `db push`, migration repair, registry edit, SQL DDL, data mutation, feature-flag change, or deployment was performed.
 
-## Reproducible main-vs-hosted effect comparison — 2026-12-19 21:54 UTC
 
-A deterministic, sanitized catalog export was run against the hosted Focus project using read-only SQL and compared with a fresh PostgreSQL 17 replay of the 25-file `main` migration directory.
+## Latest reproducible schema comparison
 
-### Exact evidence
-
-- GitHub Actions run: [50544391403](https://github.com/Geochelone666/focus-tracker-saas/actions/runs/50544391403)
-- Source commit: `cd62d7b5a6acaf006bf3c3ec44e9600054cf4ae4`
-- Main replay: 25 migrations, 362 catalog evidence records, SHA-256 `e94911ed4ecd74aac11f4aef446054d9076f174a58aeb35682bca90cac09d11e`.
-- Full candidate replay: 40 migrations, 491 catalog evidence records, SHA-256 `dc102d85fa7a6c95a2705f57b647cbe4a82e1350dbb50b73999f7406d3748787`.
-- Fresh hosted export: 332 catalog evidence records, including the private `focus_internal` routine and schema ACL metadata. The query exports object metadata and hashes only; no application rows, notes, tokens, or Vault values.
-
-### Main baseline vs hosted result
-
-| Evidence class | Main replay | Hosted | Result |
-|---|---:|---:|---|
-| Columns | 117 | 117 | Exact fingerprint match |
-| Constraints | 75 | 75 | Exact fingerprint match |
-| Indexes | 29 | 29 | Exact fingerprint match |
-| RLS policies | 20 | 20 | Exact fingerprint match |
-| Table ACL records | 33 | 33 | Exact fingerprint match |\n| Schema ACL records | 9 | 9 | Exact fingerprint match |
-| Triggers | 7 | 7 | Exact fingerprint match |
-| Relations | 12 | 12 | One platform-fixture difference |
-| Application routines | 22 | 22 | Same routine set after excluding extension-owned pgcrypto routines; review below |
-| Extensions | 2 | 8 | Platform/operational extension differences |
-
-The seven exact fingerprint matches cover the public application schema's columns, constraints, indexes, RLS policy definitions, anon/authenticated/service-role table grants, trigger definitions, and `public`/`auth`/`focus_internal` schema ACLs.
-
-The single relation fingerprint difference is `auth.users`: the disposable replay uses a minimal CI stub with RLS off, while hosted Supabase manages `auth.users` with RLS on. Its application trigger definition is present in both environments. This is a fixture/platform difference, not a missing public application table.
-
-### Routine and extension interpretation
-
-- The disposable vanilla PostgreSQL replay installs `pgcrypto` into `public`; the hosted Supabase project has `pgcrypto` in `extensions`. That explains the 36 additional extension-owned routine rows in the replay. The migration uses `CREATE EXTENSION IF NOT EXISTS`, so it does not move or replace the already-installed hosted extension.
-- The 22 application routine signatures are present in both environments, including `focus_internal.complete_expired_countdowns` (definition hash `e8c57ae8502b2ac4aa56781a5376ce1c`; execution denied to anon/authenticated/service_role in both). Five `pg_get_functiondef` hashes differ because the stored function source has formatting/whitespace differences; direct body review of `cleanup_push_history`, `edit_schedule`, `handle_new_user`, `limit_push_devices`, and `schedule_revision` found equivalent executable logic.
-- The hosted `limit_push_devices` trigger function has EXECUTE denied to `anon` and `authenticated`, while the main-only replay grants them via default privileges. The full candidate's forward-only `20261219000000_restrict_push_device_trigger_execution.sql` corrects this: its exact candidate artifact records `anon_execute=false`, `authenticated_execute=false`, `service_role_execute=true`. This reproduces the observed effect, but still does not recover the original SQL provenance of hosted registry row `20261023213717`.
-- The candidate's `20261101000000_calendar_batch_hardening.sql` also revokes the legacy `edit_schedule` RPC. This is an intentional F2 behavior change: the migration documents that web writes use `mutate_schedule`, while the mobile client uses an `updated_at` optimistic predicate. Repository code search found no active app RPC call to `edit_schedule`; the new batch RPC is the replacement. This difference must remain in the candidate release review, not be misclassified as historical production drift.
-- Hosted extensions are `pg_stat_statements`, `pgcrypto`, `uuid-ossp`, `pg_graphql`, `pg_cron`, `pg_net`, `plpgsql`, and `supabase_vault`. The existing worksheet section above records the two operational scheduler scripts and their live health. Their source is outside the numbered migration directory by design.
-
-### Reconciliation status
-
-The main application schema now has reproducible effect-level evidence for its core relations, columns, constraints, indexes, policies, ACLs, and triggers. The remaining migration-history work is narrower:
-
-1. Preserve the intentional F2 `edit_schedule` revocation and verify all supported clients continue through the replacement write paths.
-2. Keep the `limit_push_devices` forward ACL migration as a tested reconstruction, not historical provenance.
-3. Retain the two scheduler SQL scripts as operational deployment assets; do not invent numbered aliases for their historical registry rows.
-4. Preserve the two-to-one catch-up provenance distinction: both remote effects are now confirmed in the consolidated local `20261024010000_push_catchup_window.sql` by exact live function-definition hashes, but the original separate historical SQL sources/registry insertion provenance are not byte-for-byte reconstructed.
-5. Complete the disposable hosted reconciliation rehearsal and two-GoTrue-owner acceptance before release.
-
-No hosted DDL, production migration, registry repair, cron modification, feature-flag change, or deployment was performed.
+The newer, exact-SHA comparison and hosted read-only evidence are documented in [draft PR #108](https://github.com/Geochelone666/focus-tracker-saas/pull/108), which contains the sanitized Main/Candidate/Hosted catalog fingerprint report and reproducible exporter. Those report/export files are **not yet integrated into this candidate branch**; PR #108 is based on an older candidate revision and currently has merge conflicts. The consolidated catch-up mappings above are supported by exact hosted function-definition hashes; original separate historical SQL provenance remains unreconstructed.
