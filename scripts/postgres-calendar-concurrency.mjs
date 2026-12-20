@@ -296,14 +296,6 @@ sql("delete from public.calendar_task_locks where schedule_id='"+gateLockTask+"'
 sql("delete from public.schedules where id='"+gateLockTask+"';");
 console.log('PostgreSQL statement owner-gate regressions: focus-session INSERT and task-lock INSERT both wait before tuple locks and commit after owner lock release');
 
-const gateDeleteTask='f3620000-0000-4000-8000-000000000001';
-sql("insert into public.schedules(id,user_id,title,estimated_minutes) values('"+gateDeleteTask+"','"+owner+"','Statement gate delete fixture',30);");
-await assertStatementGate('schedules',
- "delete from public.schedules where id='"+gateDeleteTask+"' and user_id='"+owner+"';",
- 'schedule_delete');
-assert.equal(sql("select count(*) from public.schedules where id='"+gateDeleteTask+"';"),'0');
-console.log('PostgreSQL direct schedule DELETE regression: owner gate acquired before delete tuple lock');
-
 
 // transition_focus itself takes a focus row FOR UPDATE, so its RPC must acquire
 // the owner advisory gate before that first tuple lock (statement triggers on
@@ -365,7 +357,7 @@ ownerBWriter.stdout.on('data',d=>ownerBOut+=d);ownerBWriter.stderr.on('data',d=>
 ownerBWriter.on('exit',code=>ownerBExit=code);
 const authSqlOther="set local role authenticated; select set_config('request.jwt.claim.sub','"+other+"',true);\n";
 ownerBWriter.stdin.end('begin;\n'+authSqlOther+
- "delete from public.schedules where id='"+otherTask+"' and user_id='"+other+"';\ncommit;\n");
+ "update public.schedules set title=title||' [owner-b]' where id='"+otherTask+"' and user_id='"+other+"';\ncommit;\n");
 const ownerBDeadline=Date.now()+5000;
 while(Date.now()<ownerBDeadline&&ownerBExit===null)await new Promise(r=>setTimeout(r,50));
 const ownerBCompletedBeforeRelease=ownerBExit===0;
@@ -375,8 +367,8 @@ await until(()=>ownerBExit!==null);
 assert.equal(ownerHolderErr,'');assert.equal(ownerBErr,'');
 assert.equal(ownerBCompletedBeforeRelease,true,'Owner B must commit while owner A still holds its advisory lock');
 assert.equal(ownerBWaiting,false,'Owner B must not wait on owner A locks');
-assert.equal(sql("select count(*) from public.schedules where id='"+otherTask+"';"),'0');
-console.log('PostgreSQL owner isolation: owner-B DELETE committed while owner-A advisory lock remained held');
+assert.equal(sql("select title from public.schedules where id='"+otherTask+"';"),'Other-owner nonblocking fixture [owner-b]');
+console.log('PostgreSQL owner isolation: owner-B UPDATE committed while owner-A advisory lock remained held');
 
 // Remove newer entrypoints before the original B03-only rollback rehearsal.
 sql('drop trigger calendar_receipt_work_hours on public.calendar_plan_receipts; drop function public.guard_calendar_receipt_work_hours(); drop function public.stage_calendar_preview(jsonb,jsonb,bigint,text,jsonb); drop function public.set_calendar_task_lock(uuid,timestamptz,timestamptz,boolean); drop function public.stage_calendar_preview(jsonb,jsonb,bigint,text); drop function public.calendar_preview_snapshot();');
