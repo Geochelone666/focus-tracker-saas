@@ -1,6 +1,7 @@
 // Real, two-connection PostgreSQL integration. Requires a disposable CI service.
 // No production project IDs, credentials, or network connections are used.
-import { readdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
@@ -28,6 +29,12 @@ function sqlFile(file){
     }
   }
 }
+function sqlFileOutput(file){
+  const r=spawnSync('psql',[...args,'-f',file],{encoding:'utf8',env,timeout:120000});
+  if(r.status!==0)throw Error(file+': '+r.stderr+'\n'+r.stdout);
+  return r.stdout.trim();
+}
+
 const owner='00000000-0000-4000-8000-000000000001';
 const other='00000000-0000-4000-8000-000000000002';
 const selected='f3511111-1111-4111-8111-111111111111';
@@ -46,6 +53,14 @@ for(const f of readdirSync(dir).filter(x=>x.endsWith('.sql')).sort()){
   sqlFile(resolve(dir,f));
   console.log('Migrated',f);
 }
+const schemaEvidence=sqlFileOutput(resolve('scripts/sql/export-focus-schema-evidence-json.sql'));
+const parsedEvidence=JSON.parse(schemaEvidence);
+assert.ok(Array.isArray(parsedEvidence),'Schema evidence export must be a JSON array');
+mkdirSync('test-artifacts',{recursive:true});
+writeFileSync('test-artifacts/focus-schema-evidence.json',schemaEvidence+'\n');
+console.log('PostgreSQL sanitized schema evidence SHA256:',
+  createHash('sha256').update(schemaEvidence).digest('hex'),
+  'records:',parsedEvidence.length);
 sql("insert into auth.users(id,email) values('"+owner+"','owner@ci.invalid'),('"+other+"','other@ci.invalid');");
 sqlFile(resolve('supabase/tests/push_trigger_privileges.sql'));
 sqlFile(resolve('supabase/tests/ai_integrations.sql'));

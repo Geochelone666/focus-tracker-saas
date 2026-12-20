@@ -1,10 +1,14 @@
-# Offline migration reconciliation worksheet — 2026-11-05
+# Offline migration reconciliation worksheet — updated 2026-12-20
 
-Application baseline inspected: `75107e8`; main: `6c53e29`. This is a **partial evidence worksheet**, not a migration repair plan or a complete remote inventory.
+Current inspected refs:
+- Main: `34b8ca8a159e730a678fdb443eda7962e9aac3ed` (25 SQL migration files).
+- Candidate PR #112: `c277d80c18388cebdec1a13c2dbffc0649c01946` (42 SQL migration files).
+- Connected hosted Focus project: 17 applied migration registry rows (fresh read-only inventory).
+- Candidate adds 17 SQL files over main; this is not the same as saying 17 hosted rows are missing or that all 17 have been applied.
 
-[Issue #55](https://github.com/Geochelone666/focus-tracker-saas/issues/55) and its [architecture handoff](https://github.com/Geochelone666/focus-tracker-saas/issues/55#issuecomment-6620678564) were read through the public GitHub page. The handoff reports 25 main migrations, 17 hosted registry rows and zero matching version strings as of its inspection. The current integration adds 8 migrations. No live database metadata was available here.
+This worksheet is a reconciliation record, **not** a migration repair plan. The hosted registry identifiers differ from committed filenames. The detailed mapping below classifies exact-name/version matches, probable aliases, operational scripts, semantic effect evidence and unresolved historical provenance separately. No mapping based only on a similar filename is treated as byte-identical SQL provenance.
 
-All SQL effects remain **not independently verified against the hosted project in this session**. The six candidate mappings below are quoted from #55, not inferred from filenames. The other 11 reported remote rows are unknown; no complete matrix or parity claim is possible. Prior production receipts are historical evidence, not a fresh schema inspection.
+Fresh read-only inspection on 2026-12-20 confirms the 17 hosted version/name pairs listed in the reconciliation table. Existing catalog evidence supports several semantic effect mappings, but the full current Main/Candidate/Hosted object-effect matrix still requires the isolated hosted rehearsal and independent review. The hosted registry is not being modified.
 
 | Local file | Scope | SHA-256 | Candidate hosted version/name from #55 |
 |---|---|---|---|
@@ -79,9 +83,9 @@ The table distinguishes a probable semantic alias from proof of identical SQL by
 
 The following committed files have relevant live objects, but no corresponding exact hosted version row can be assigned from the registry alone: `001`–`009` legacy foundation files; `20261022000000_restore_session_schedule_ownership.sql`; `20261023000000_ai_integrations.sql`; and `20261023010000_mobile_push.sql`. The live schema contains the foundational relations, owner policies, `integration_tokens` / `integration_activity` / `integration_api`, and push tables/functions. This confirms substantial SQL effects are present, but does not prove each original file was applied byte-for-byte or in filename order. Preserve them as unresolved historical/manual application candidates until a full definition comparison is recorded.
 
-### Fourteen candidate-only migrations not deployed to this hosted project
+### Seventeen candidate-only migrations not deployed to this hosted project
 
-None of the following 14 versions appears in the complete 17-row hosted registry, and targeted read-only catalog queries found their expected objects/columns absent:
+None of the following 17 version identifiers appears in the complete 17-row hosted registry. The first 14 feature migrations have their expected objects/columns absent. The 20261219000000 forward ACL migration is a special catch-up case: its target ACL effect is already observed on production, but the new version is not in the registry and the original historical SQL provenance remains unresolved. The final two calendar migrations have their expected candidate objects/columns absent:
 
 - `20261101000000_calendar_batch_hardening.sql`
 - `20261103000000_calendar_plan_ledger.sql`
@@ -97,6 +101,9 @@ None of the following 14 versions appears in the complete 17-row hosted registry
 - `20261106030000_account_export_order.sql`
 - `20261114000000_monotonic_schedule_revision.sql`
 - `20261126000000_privacy_access_controls.sql`
+- `20261219000000_restrict_push_device_trigger_execution.sql` — a new forward migration that reproduces the already-observed current trigger ACL state; the original hosted registry row remains historical provenance, not this file.
+- `20261219010000_calendar_receipt_provenance_lookup.sql`
+- `20261219020000_calendar_owner_lock_order.sql`
 
 Specific negative evidence: `apply_schedule_batch`, calendar draft/confirm/undo/snapshot/lock RPCs, `calendar_plan_state`, `calendar_plan_drafts`, `calendar_plan_receipts`, `calendar_task_locks`, `calendar_work_preferences`, `save_task_recovery`, `task_recovery_snapshot`, `account_export_page` and `revoke_account_connections` are absent. `schedules.remaining_minutes` and `schedules.resume_note` are absent. The live `schedule_revision` trigger function still has the old timestamp-only body and is not monotonic. Thus the hosted database has not received Smart Calendar batch/ledger/undo, execution recovery, persisted work hours, account export, monotonic revision or privacy access-control migrations.
 
@@ -215,4 +222,39 @@ This migration must pass the exact candidate PostgreSQL 17 replay before it is t
 
 ## Latest reproducible schema comparison
 
-The newer, exact-SHA comparison and hosted read-only evidence are documented in [draft PR #108](https://github.com/Geochelone666/focus-tracker-saas/pull/108), which contains the sanitized Main/Candidate/Hosted catalog fingerprint report and reproducible exporter. Those report/export files are **not yet integrated into this candidate branch**; PR #108 is based on an older candidate revision and currently has merge conflicts. The consolidated catch-up mappings above are supported by exact hosted function-definition hashes; original separate historical SQL provenance remains unreconstructed.
+The sanitized Main/Candidate/Hosted catalog fingerprint report and reproducible exporter are being re-integrated against the current candidate through a follow-up stacked integration branch. The original PR #108 remains Draft on its older base; do not merge it directly. Its evidence run established main-vs-hosted effect matches for columns, constraints, indexes, RLS policies, ACLs and triggers, with documented platform and historical-provenance exceptions. The consolidated catch-up mappings above are supported by exact hosted function-definition hashes; original separate historical SQL provenance remains unreconstructed.
+
+
+## Current production volume and candidate receipt query evidence — 2026-12-20
+
+A read-only query against the connected hosted Focus project returned exact current counts:
+- `public.schedules`: **3 rows**.
+- `public.focus_sessions`: **61 rows**.
+- Candidate-only `public.calendar_plan_receipts` and `public.calendar_plan_state`: **not present** on hosted production, as expected before candidate migration rollout.
+
+The hosted dataset is currently too small to support a meaningful production-scale latency claim for the new receipt-ledger path. No candidate migration was applied to production.
+
+The exact candidate PostgreSQL 17 CI replay used a synthetic workload with **201 task rows and 10,201 receipt rows**. Its `EXPLAIN ANALYZE` evidence showed:
+- `calendar_plan_receipts_user_id_undo_request_id_key` used for the owner-scoped receipt lookup;
+- the `receipt_items` CTE materialized/scanned once (`loops=1`);
+- 201 grouped task results;
+- approximately **14.6 ms** actual execution time in the disposable CI database.
+
+This is useful synthetic plan evidence, not a hosted benchmark or a production-scale latency guarantee. The live project has no development branch. Supabase quoted branch compute at **USD $0.01344/hour**; no branch was created because explicit approval is required for the recurring charge.
+
+Next performance gate: after approval for a disposable hosted branch, replay the candidate there, seed a controlled scale ladder (including 10k/100k receipt rows), capture `EXPLAIN (ANALYZE, BUFFERS, WAL, SETTINGS)` and latency percentiles, and compare index/heap behavior. Do not run synthetic write-load tests or candidate DDL against production.
+
+No production DDL, data writes, migration registry edits, feature-flag changes, or deployments were performed for this inspection.
+
+
+### Fresh read-only API exposure review — 2026-12-20
+
+The connected hosted project's Supabase security linter reports the anonymous GraphQL table-exposure warning for six tables and the authenticated GraphQL exposure warning for ten. This is an exposure-surface warning, not evidence by itself that anonymous users can read another owner's rows.
+
+Catalog inspection confirmed RLS is enabled on all reviewed owner-scoped tables. The anon role has SQL SELECT grants on daily_reflections, focus_sessions, profiles, projects, schedules and skills; their policies are owner/authenticated-scoped and require an authenticated owner identity. The anon role has no SELECT grant on focus_segments, integration_activity, integration_tokens or push_devices. The real-GoTrue CI test has now been extended to query all six SELECT-granted tables as an anonymous PostgREST client and require zero visible rows; it also checks that the three sensitive tables reject direct anonymous SELECT and that integration_api returns 401 for an invalid token. These new anonymous assertions are pending exact-head CI at the time this note was written.
+
+Function ACL review:
+- integration_api(text,text,jsonb) is SECURITY DEFINER with an empty search_path; EXECUTE is granted to anon and service_role, not PUBLIC or authenticated. This is intentional as the narrow integration-token entry point; its body hashes bearer tokens, enforces expiry/revocation/scope/rate limits, and derives the owner from the token row.
+- limit_push_devices() is SECURITY DEFINER with an empty search_path; EXECUTE is limited to postgres and service_role, consistent with trigger-only use.
+
+The linter also reports leaked-password protection disabled and pg_net installed in public. Those are separate Auth-hardening/extension-placement decisions and are not silently changed in this migration-reconciliation task. No production settings, grants, policies, functions, extensions or data were changed.

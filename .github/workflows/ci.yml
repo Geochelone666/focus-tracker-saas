@@ -168,3 +168,126 @@ jobs:
           sudo apt-get install -y postgresql-client
       - name: Real two-connection calendar commit regression
         run: node scripts/postgres-calendar-concurrency.mjs
+      - name: Upload sanitized candidate schema evidence
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: f2-candidate-schema-evidence
+          path: test-artifacts/focus-schema-evidence.json
+          if-no-files-found: error
+
+  # Reproduce the pre-F2 main baseline separately from the expanded candidate schema.
+  postgres-main-baseline:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: focus_main_baseline_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d focus_main_baseline_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGDATABASE: focus_main_baseline_ci
+      PGPASSWORD: test-only-password
+    steps:
+      - uses: actions/checkout@v7
+      - name: Checkout main migration baseline
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          path: main-baseline
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-client
+      - name: Replay main migrations and export sanitized schema evidence
+        run: node scripts/postgres-main-schema-evidence.mjs main-baseline/supabase/migrations
+      - name: Upload main-baseline schema evidence
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: f2-main-schema-evidence
+          path: test-artifacts/f2-main-schema-evidence.json
+          if-no-files-found: error
+
+  # Exercise real GoTrue-issued identities through PostgREST against the full candidate migrations.
+  # This stack is local to the ephemeral GitHub runner; no hosted Supabase credentials are used.
+  gotrue-owner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install application dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - name: Validate isolated local Supabase configuration
+        run: supabase config validate
+      - name: Check GoTrue acceptance script syntax
+        run: node --check scripts/supabase-gotrue-owner-acceptance.mjs
+      - name: Start disposable Supabase GoTrue and PostgREST stack
+        env:
+          SUPABASE_ENV: ci
+          SUPABASE_TELEMETRY_DISABLED: 1
+        # Only database, Auth and REST are exercised; omit unrelated services to reduce CI boot time/memory.
+        run: supabase start --exclude realtime,storage,functions,studio,mail,analytics,pooler
+      - name: Apply candidate migrations to local Supabase only
+        env:
+          SUPABASE_ENV: ci
+          SUPABASE_TELEMETRY_DISABLED: 1
+        run: supabase db reset
+      - name: Export local-only API credentials
+        run: |
+          supabase status --output env > "$RUNNER_TEMP/focus-supabase.env"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          values = {}
+          for raw in Path(os.environ["RUNNER_TEMP"], "focus-supabase.env").read_text().splitlines():
+              line = raw.strip()
+              if not line or line.startswith("#"):
+                  continue
+              if line.startswith("export "):
+                  line = line[7:]
+              key, sep, value = line.partition("=")
+              if not sep:
+                  continue
+              value = value.strip().strip('"').strip("'")
+              values[key] = value
+          mapping = {
+              "API_URL": "SUPABASE_URL",
+              "ANON_KEY": "SUPABASE_ANON_KEY",
+              "SERVICE_ROLE_KEY": "SUPABASE_SERVICE_ROLE_KEY",
+          }
+          with open(os.environ["GITHUB_ENV"], "a") as env_file:
+              for source, target in mapping.items():
+                  value = values.get(source)
+                  if not value:
+                      raise SystemExit(f"Missing local Supabase status value: {source}")
+                  env_file.write(f"{target}={value}\n")
+          PY
+      - name: Two real GoTrue identities and owner RLS acceptance
+        env:
+          FOCUS_GOTRUE_ACCEPTANCE: "1"
+        run: node scripts/supabase-gotrue-owner-acceptance.mjs
+      - name: Stop disposable local Supabase stack
+        if: always()
+        run: supabase stop --no-backup
