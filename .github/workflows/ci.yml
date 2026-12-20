@@ -247,7 +247,8 @@ jobs:
         env:
           SUPABASE_ENV: ci
           SUPABASE_TELEMETRY_DISABLED: 1
-        run: supabase start
+        # Only database, Auth and REST are exercised; omit unrelated services to reduce CI boot time/memory.
+        run: supabase start --exclude realtime,storage,functions,studio,mail,analytics,pooler
       - name: Apply candidate migrations to local Supabase only
         env:
           SUPABASE_ENV: ci
