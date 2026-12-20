@@ -8,7 +8,7 @@ insert into public.skills(id, user_id, name) values
   ('d4444444-4444-4444-8444-444444444444', 'a1111111-1111-4111-8111-111111111111', 'Own skill');
 set local role anon;
 select set_config('request.jwt.claim.sub', '', true);
-do $
+do $anon$
 declare
   table_name text;
 begin
@@ -21,7 +21,7 @@ begin
     end;
   end loop;
 end;
-$;
+$anon$;
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub', 'a1111111-1111-4111-8111-111111111111', true);
