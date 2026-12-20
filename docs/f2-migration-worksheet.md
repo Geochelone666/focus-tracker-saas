@@ -85,7 +85,7 @@ The following committed files have relevant live objects, but no corresponding e
 
 ### Seventeen candidate-only migrations not deployed to this hosted project
 
-None of the following 14 versions appears in the complete 17-row hosted registry, and targeted read-only catalog queries found their expected objects/columns absent:
+None of the following 17 version identifiers appears in the complete 17-row hosted registry. The first 14 feature migrations have their expected objects/columns absent. The 20261219000000 forward ACL migration is a special catch-up case: its target ACL effect is already observed on production, but the new version is not in the registry and the original historical SQL provenance remains unresolved. The final two calendar migrations have their expected candidate objects/columns absent:
 
 - `20261101000000_calendar_batch_hardening.sql`
 - `20261103000000_calendar_plan_ledger.sql`
