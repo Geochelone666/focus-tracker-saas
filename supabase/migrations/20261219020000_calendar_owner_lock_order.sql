@@ -35,7 +35,7 @@ revoke all on function public.calendar_owner_statement_write_gate() from public,
 -- explicitly bypass row-level advisory acquisition rather than taking it
 -- after tuple locks in an ambiguous multi-owner batch.
 create or replace function public.calendar_owner_write_gate()
-returns trigger language plpgsql security definer set search_path='' as $
+returns trigger language plpgsql security definer set search_path='' as $$
 declare owner_id uuid;
 begin
   owner_id:=auth.uid();
@@ -56,7 +56,7 @@ begin
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(owner_id::text,1029));
   if tg_op='DELETE' then return old; end if;
   return new;
-end $;
+end $$;
 revoke all on function public.calendar_owner_write_gate() from public,anon,authenticated;
 
 create or replace function public.mutate_schedule(p_id uuid,p_expected timestamptz,p_patch jsonb,p_future boolean default false,p_revisions jsonb default '{}')
@@ -97,7 +97,7 @@ grant execute on function public.mutate_schedule(uuid,timestamptz,jsonb,boolean,
 -- Acquire the owner gate first so focus transitions share the confirmation order.
 create or replace function public.transition_focus(
   p_id uuid,p_revision integer,p_action text,p_note text default null,p_skill uuid default null
-) returns public.focus_sessions language plpgsql security invoker set search_path='' as $
+) returns public.focus_sessions language plpgsql security invoker set search_path='' as $$
 declare
   session public.focus_sessions%rowtype;
   desired text;
@@ -122,7 +122,7 @@ begin
     where id=p_id and user_id=auth.uid() returning * into session;
   return session;
 end;
-$;
+$$;
 revoke all on function public.transition_focus(uuid,integer,text,text,uuid) from public,anon;
 grant execute on function public.transition_focus(uuid,integer,text,text,uuid) to authenticated;
 commit;
