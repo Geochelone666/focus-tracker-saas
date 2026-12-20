@@ -8,13 +8,20 @@ insert into public.skills(id, user_id, name) values
   ('d4444444-4444-4444-8444-444444444444', 'a1111111-1111-4111-8111-111111111111', 'Own skill');
 set local role anon;
 select set_config('request.jwt.claim.sub', '', true);
-do $$
+do $anon$
+declare
+  table_name text;
 begin
-  if exists (select 1 from public.skills) or exists (select 1 from public.focus_sessions) or exists (select 1 from public.profiles) then
-    raise exception 'Anonymous users can read private rows';
-  end if;
+  foreach table_name in array array['skills','focus_sessions','profiles'] loop
+    begin
+      execute format('select 1 from public.%I limit 1', table_name);
+      raise exception 'Anonymous direct SELECT on public.% must be denied', table_name;
+    exception when insufficient_privilege then
+      null;
+    end;
+  end loop;
 end;
-$$;
+$anon$;
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub', 'a1111111-1111-4111-8111-111111111111', true);

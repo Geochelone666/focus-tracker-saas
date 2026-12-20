@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 
 const url = process.env.SUPABASE_URL;
@@ -147,18 +147,18 @@ try {
   assert.deepEqual(sessionsA.data.map(row => row.user_id), [ownerAId]);
   assert.deepEqual(sessionsB.data.map(row => row.user_id), [ownerBId]);
 
-  // Anonymous API role: RLS must hide every owner-scoped row even where SELECT is granted.
+  // Anonymous API role must have no direct table privileges, even though RLS remains enabled.
+  // The narrow SECURITY DEFINER integration_api RPC is the only anonymous application entry point.
   const anonymous = createClient(url, anonKey, authOptions);
-  const anonymousReadableTables = [
+  const anonymousPrivateTables = [
     'profiles', 'projects', 'schedules', 'skills', 'focus_sessions', 'daily_reflections',
   ];
-  for (const table of anonymousReadableTables) {
+  for (const table of anonymousPrivateTables) {
     const { data, error } = await anonymous.from(table).select('*').limit(100);
-    ok(`Anonymous ${table} read`, error);
-    assert.deepEqual(data, [], `Anonymous role must not read rows from ${table}`);
+    assert.equal(error?.code, '42501', `Anonymous direct SELECT on ${table} must be denied at the privilege layer`);
+    assert.equal(data, null, `Anonymous direct SELECT on ${table} must return no data`);
   }
 
-  // Broad SQL grants are present on legacy tables; RLS must still reject anonymous writes.
   const anonymousScheduleInsert = await anonymous.from('schedules').insert({
     user_id: ownerAId,
     title: 'Anonymous forged schedule',
@@ -166,28 +166,28 @@ try {
     scheduled_time: '12:00:00',
     estimated_minutes: 20,
   });
-  assert.equal(anonymousScheduleInsert.error?.code, '42501', 'Anonymous schedule INSERT must be rejected by RLS');
+  assert.equal(anonymousScheduleInsert.error?.code, '42501', 'Anonymous schedule INSERT must be denied at the privilege layer');
 
   const anonymousSessionInsert = await anonymous.from('focus_sessions').insert({
     user_id: ownerAId,
     schedule_id: scheduleA.id,
     started_at: new Date().toISOString(),
   });
-  assert.equal(anonymousSessionInsert.error?.code, '42501', 'Anonymous focus-session INSERT must be rejected by RLS');
+  assert.equal(anonymousSessionInsert.error?.code, '42501', 'Anonymous focus-session INSERT must be denied at the privilege layer');
 
   const anonymousUpdate = await anonymous.from('schedules')
     .update({ title: 'Anonymous cross-owner modification' })
     .eq('id', scheduleA.id)
     .select('id');
-  ok('Anonymous schedule UPDATE', anonymousUpdate.error);
-  assert.deepEqual(anonymousUpdate.data, [], 'Anonymous UPDATE must not reach an owner row');
+  assert.equal(anonymousUpdate.error?.code, '42501', 'Anonymous schedule UPDATE must be denied at the privilege layer');
+  assert.equal(anonymousUpdate.data, null, 'Denied anonymous UPDATE must return no data');
 
   const anonymousDelete = await anonymous.from('schedules')
     .delete()
     .eq('id', scheduleA.id)
     .select('id');
-  ok('Anonymous schedule DELETE', anonymousDelete.error);
-  assert.deepEqual(anonymousDelete.data, [], 'Anonymous DELETE must not reach an owner row');
+  assert.equal(anonymousDelete.error?.code, '42501', 'Anonymous schedule DELETE must be denied at the privilege layer');
+  assert.equal(anonymousDelete.data, null, 'Denied anonymous DELETE must return no data');
 
   // Sensitive tables have no anon SELECT grant; the narrow token RPC is the intended entry point.
   for (const table of ['integration_tokens', 'integration_activity', 'push_devices']) {
@@ -201,6 +201,27 @@ try {
   });
   ok('Anonymous integration API invalid-token response', anonymousRpc.error);
   assert.equal(anonymousRpc.data?.status, 401, 'The anonymous RPC must reject invalid bearer tokens');
+
+  // A valid owner-created, read-scoped ft-token must still work through the sole anonymous RPC.
+  const scopedToken = `ft_${randomUUID().replaceAll('-', '')}${randomUUID().replaceAll('-', '')}`;
+  const tokenHash = createHash('sha256').update(scopedToken).digest('hex');
+  const tokenRow = await ownerA.client.from('integration_tokens').insert({
+    user_id: ownerAId,
+    name: 'Anonymous RPC acceptance',
+    token_hash: tokenHash,
+    scope: 'read',
+    expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+  }).select('id').single();
+  ok('Owner creates read-scoped integration token', tokenRow.error);
+  const scopedRpc = await anonymous.rpc('integration_api', {
+    p_token: scopedToken,
+    p_operation: 'list_schedules',
+    p_data: {},
+  });
+  ok('Anonymous integration API valid-token response', scopedRpc.error);
+  assert.equal(scopedRpc.data?.status, 200, 'A valid read-scoped token must retain anonymous RPC access');
+  assert.ok(Array.isArray(scopedRpc.data?.data), 'Scoped list_schedules must return a task array');
+  assert.ok(scopedRpc.data.data.every(row => !('user_id' in row)), 'Scoped RPC must not expose owner IDs');
 
   const [finalA, finalB] = await Promise.all([
     ownerA.client.from('schedules').select('title').eq('id', scheduleA.id).single(),
