@@ -322,7 +322,7 @@ try {
 
   // Desktop week acceptance: fit at 1280px; retain keyboard-reachable overflow below xl.
   await a.setViewportSize({width:1280,height:900});
-  const weekViewport=a.getByRole('region',{name:'Seven-day timeline; horizontally scrollable on narrower desktop screens'});
+  const weekViewport=a.getByRole('region',{name:'Seven-day timeline'});
   const wideMetrics=await weekViewport.evaluate(el=>({clientWidth:el.clientWidth,scrollWidth:el.scrollWidth}));
   assert.ok(wideMetrics.scrollWidth<=wideMetrics.clientWidth+1, `1280px week should fit without horizontal clipping: ${JSON.stringify(wideMetrics)}`);
   const lastDay=weekViewport.locator('h3').last();
