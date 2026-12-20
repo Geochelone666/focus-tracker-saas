@@ -216,3 +216,25 @@ This migration must pass the exact candidate PostgreSQL 17 replay before it is t
 ## Latest reproducible schema comparison
 
 The sanitized Main/Candidate/Hosted catalog fingerprint report and reproducible exporter are being re-integrated against the current candidate through a follow-up stacked integration branch. The original PR #108 remains Draft on its older base; do not merge it directly. Its evidence run established main-vs-hosted effect matches for columns, constraints, indexes, RLS policies, ACLs and triggers, with documented platform and historical-provenance exceptions. The consolidated catch-up mappings above are supported by exact hosted function-definition hashes; original separate historical SQL provenance remains unreconstructed.
+
+
+## Current production volume and candidate receipt query evidence — 2026-12-20
+
+A read-only query against the connected hosted Focus project returned exact current counts:
+- `public.schedules`: **3 rows**.
+- `public.focus_sessions`: **61 rows**.
+- Candidate-only `public.calendar_plan_receipts` and `public.calendar_plan_state`: **not present** on hosted production, as expected before candidate migration rollout.
+
+The hosted dataset is currently too small to support a meaningful production-scale latency claim for the new receipt-ledger path. No candidate migration was applied to production.
+
+The exact candidate PostgreSQL 17 CI replay used a synthetic workload with **201 task rows and 10,201 receipt rows**. Its `EXPLAIN ANALYZE` evidence showed:
+- `calendar_plan_receipts_user_id_undo_request_id_key` used for the owner-scoped receipt lookup;
+- the `receipt_items` CTE materialized/scanned once (`loops=1`);
+- 201 grouped task results;
+- approximately **14.6 ms** actual execution time in the disposable CI database.
+
+This is useful synthetic plan evidence, not a hosted benchmark or a production-scale latency guarantee. The live project has no development branch. Supabase quoted branch compute at **USD $0.01344/hour**; no branch was created because explicit approval is required for the recurring charge.
+
+Next performance gate: after approval for a disposable hosted branch, replay the candidate there, seed a controlled scale ladder (including 10k/100k receipt rows), capture `EXPLAIN (ANALYZE, BUFFERS, WAL, SETTINGS)` and latency percentiles, and compare index/heap behavior. Do not run synthetic write-load tests or candidate DDL against production.
+
+No production DDL, data writes, migration registry edits, feature-flag changes, or deployments were performed for this inspection.
