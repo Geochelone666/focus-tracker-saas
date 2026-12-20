@@ -48,6 +48,7 @@ for(const f of readdirSync(dir).filter(x=>x.endsWith('.sql')).sort()){
 }
 sql("insert into auth.users(id,email) values('"+owner+"','owner@ci.invalid'),('"+other+"','other@ci.invalid');");
 sqlFile(resolve('supabase/tests/push_trigger_privileges.sql'));
+sqlFile(resolve('supabase/tests/ai_integrations.sql'));
 console.log('PostgreSQL push-device trigger ACL and authenticated registration-cap regression passed');
 sqlFile(resolve('supabase/tests/time_blocks.sql'));
 sqlFile(resolve('supabase/tests/privacy_access_controls.sql'));
@@ -380,6 +381,78 @@ assert.equal(ownerBCompletedBeforeRelease,true,'Owner B must commit while owner 
 assert.equal(ownerBWaiting,false,'Owner B must not wait on owner A locks');
 assert.equal(sql("select title from public.schedules where id='"+otherTask+"';"),'Other-owner nonblocking fixture [owner-b]');
 console.log('PostgreSQL owner isolation: owner-B UPDATE committed while owner-A advisory lock remained held');
+
+// External ft-token integration writes must acquire the owner gate before any schedule tuple lock.
+const integrationTokenA='ft_'+ 'a'.repeat(64);
+const integrationTokenB='ft_'+ 'd'.repeat(64);
+const integrationTask='f3700000-0000-4000-8000-000000000001';
+sql([
+ "insert into public.integration_tokens(user_id,name,token_hash,scope,expires_at) values",
+ "('"+owner+"','Concurrency owner A',encode(sha256(convert_to('"+integrationTokenA+"','UTF8')),'hex'),'write',now()+interval '1 day'),",
+ "('"+other+"','Concurrency owner B',encode(sha256(convert_to('"+integrationTokenB+"','UTF8')),'hex'),'write',now()+interval '1 day');",
+ "insert into public.schedules(id,user_id,title,estimated_minutes) values('"+integrationTask+"','"+owner+"','Integration concurrency fixture',30);"
+].join('\\n'));
+const integrationStamp=sql("select to_char(updated_at at time zone 'UTC','YYYY-MM-DD\\"T\\"HH24:MI:SS.US\\"Z\\"') from public.schedules where id='"+integrationTask+"';");
+const integrationDef=sql("select pg_get_functiondef('public.integration_api(text,text,jsonb)'::regprocedure);");
+const tokenLockPos=integrationDef.indexOf('for update');
+const ownerGatePos=integrationDef.indexOf('pg_advisory_xact_lock');
+const scheduleLockPos=integrationDef.indexOf('for update',tokenLockPos+1);
+const scheduleInsertPos=integrationDef.indexOf('insert into public.schedules');
+assert.ok(tokenLockPos>=0&&ownerGatePos>tokenLockPos&&scheduleLockPos>ownerGatePos,'integration_api lock order must be token row -> owner gate -> schedule row');
+assert.ok(scheduleInsertPos>ownerGatePos,'integration_api create must acquire owner gate before schedule INSERT');
+console.log('Integration API lock order verified: token row -> owner advisory gate -> schedule row/INSERT');
+
+async function assertIntegrationWriteWaits(operation,tag){
+ const holder=spawn('psql',args,{env:{...env,PGAPPNAME:'focus_'+tag+'_holder'},stdio:['pipe','pipe','pipe']});
+ let holderOut='',holderErr='';
+ holder.stdout.on('data',d=>holderOut+=d);holder.stderr.on('data',d=>holderErr+=d);
+ holder.stdin.write('begin;\\nselect pg_advisory_xact_lock(pg_catalog.hashtextextended(\''+owner+'\'::text,1029));\\nselect \'INTEGRATION_GATE_HELD\';\\n');
+ await until(()=>holderOut.includes('INTEGRATION_GATE_HELD'));
+ const writer=spawn('psql',args,{env:{...env,PGAPPNAME:'focus_'+tag+'_writer'},stdio:['pipe','pipe','pipe']});
+ let writerOut='',writerErr='',writerExit=null;
+ writer.stdout.on('data',d=>writerOut+=d);writer.stderr.on('data',d=>writerErr+=d);
+ writer.on('exit',code=>writerExit=code);
+ const payload=operation==='update'
+  ? "jsonb_build_object('id','"+integrationTask+"','expected_updated_at','"+integrationStamp+"','title','Integration update serialized')"
+  : "'{\\"title\\":\\"Integration create serialized\\"}'::jsonb";
+ const sqlCall="begin;\\nset local role anon;\\nselect public.integration_api('"+integrationTokenA+"','"+(operation==='update'?'update_schedule':'create_schedule')+"',"+payload+");\\ncommit;\\n";
+ writer.stdin.end(sqlCall);
+ let waiting=false,tupleLocks=0;const deadline=Date.now()+8000;
+ while(Date.now()<deadline&&!waiting&&writerExit===null){
+  waiting=Number(sql("select count(*) from pg_stat_activity where application_name='focus_"+tag+"_writer' and wait_event_type='Lock' and wait_event='advisory';"))>0;
+  tupleLocks=Number(sql("select count(*) from pg_locks l join pg_stat_activity a on a.pid=l.pid join pg_class c on c.oid=l.relation where a.application_name='focus_"+tag+"_writer' and c.relname='schedules' and l.locktype='tuple' and l.granted;"));
+  if(!waiting)await new Promise(r=>setTimeout(r,100));
+ }
+ assert.equal(waiting,true,operation+' ft-token API must wait on owner advisory gate');
+ assert.equal(tupleLocks,0,operation+' ft-token API must not hold schedule tuple locks while waiting');
+ holder.stdin.end('commit;\\n');
+ await until(()=>writerExit!==null);
+ assert.equal(holderErr,'');assert.equal(writerErr,'');assert.equal(writerExit,0,operation+' ft-token API must commit after owner gate release');
+ assert.match(writerOut,/"status"\\s*:\\s*200/,'integration API must return success after gate release');
+}
+await assertIntegrationWriteWaits('update','integration_update');
+await assertIntegrationWriteWaits('create','integration_create');
+const ownerAGate=spawn('psql',args,{env:{...env,PGAPPNAME:'focus_integration_owner_a_holder'},stdio:['pipe','pipe','pipe']});
+let ownerAGateOut='',ownerAGateErr='';
+ownerAGate.stdout.on('data',d=>ownerAGateOut+=d);ownerAGate.stderr.on('data',d=>ownerAGateErr+=d);
+ownerAGate.stdin.write('begin;\\nselect pg_advisory_xact_lock(pg_catalog.hashtextextended(\''+owner+'\'::text,1029));\\nselect \'OWNER_A_INTEGRATION_GATE_HELD\';\\n');
+await until(()=>ownerAGateOut.includes('OWNER_A_INTEGRATION_GATE_HELD'));
+const ownerBApi=spawn('psql',args,{env:{...env,PGAPPNAME:'focus_integration_owner_b_writer'},stdio:['pipe','pipe','pipe']});
+let ownerBApiOut='',ownerBApiErr='',ownerBApiExit=null;
+ownerBApi.stdout.on('data',d=>ownerBApiOut+=d);ownerBApi.stderr.on('data',d=>ownerBApiErr+=d);
+ownerBApi.on('exit',code=>ownerBApiExit=code);
+ownerBApi.stdin.end("begin;\\nset local role anon;\\nselect public.integration_api('"+integrationTokenB+"','create_schedule','{\\"title\\":\\"Owner B independent integration write\\"}'::jsonb);\\ncommit;\\n");
+const ownerBApiDeadline=Date.now()+5000;
+while(Date.now()<ownerBApiDeadline&&ownerBApiExit===null)await new Promise(r=>setTimeout(r,50));
+const ownerBApiCompletedBeforeRelease=ownerBApiExit===0;
+const ownerBApiWaiting=Number(sql("select count(*) from pg_stat_activity where application_name='focus_integration_owner_b_writer' and wait_event_type='Lock';"))>0;
+ownerAGate.stdin.end('commit;\\n');
+await until(()=>ownerBApiExit!==null);
+assert.equal(ownerAGateErr,'');assert.equal(ownerBApiErr,'');
+assert.equal(ownerBApiCompletedBeforeRelease,true,'owner B integration write must finish while owner A holds its gate');
+assert.equal(ownerBApiWaiting,false,'owner B integration write must not wait on owner A');
+assert.match(ownerBApiOut,/"status"\\s*:\\s*200/);
+console.log('PostgreSQL anonymous ft-token integration concurrency: UPDATE and CREATE wait before tuple lock; unrelated owner B remains unblocked');
 
 // Remove newer entrypoints before the original B03-only rollback rehearsal.
 sql('drop trigger calendar_receipt_work_hours on public.calendar_plan_receipts; drop function public.guard_calendar_receipt_work_hours(); drop function public.stage_calendar_preview(jsonb,jsonb,bigint,text,jsonb); drop function public.set_calendar_task_lock(uuid,timestamptz,timestamptz,boolean); drop function public.stage_calendar_preview(jsonb,jsonb,bigint,text); drop function public.calendar_preview_snapshot();');
