@@ -287,10 +287,13 @@ await assertStatementGate('focus_sessions',
  "insert into public.focus_sessions(id,user_id,schedule_id,started_at) values('f3566666-6666-4666-8666-666666666666','"+owner+"','"+selected+"',clock_timestamp());",
  'focus_insert');
 sql("delete from public.focus_sessions where id='f3566666-6666-4666-8666-666666666666';");
+const gateLockTask='f3600000-0000-4000-8000-000000000001';
+sql("insert into public.schedules(id,user_id,title,estimated_minutes) values('"+gateLockTask+"','"+owner+"','Statement gate lock fixture',30);");
 await assertStatementGate('calendar_task_locks',
- "insert into public.calendar_task_locks(schedule_id,user_id,created_at) values('"+selected+"','"+owner+"',clock_timestamp());",
+ "insert into public.calendar_task_locks(schedule_id,user_id,created_at) values('"+gateLockTask+"','"+owner+"',clock_timestamp());",
  'task_lock_insert');
-sql("delete from public.calendar_task_locks where schedule_id='"+selected+"' and user_id='"+owner+"';");
+sql("delete from public.calendar_task_locks where schedule_id='"+gateLockTask+"' and user_id='"+owner+"';");
+sql("delete from public.schedules where id='"+gateLockTask+"';");
 console.log('PostgreSQL statement owner-gate regressions: focus-session INSERT and task-lock INSERT both wait before tuple locks and commit after owner lock release');
 
 // transition_focus itself takes a focus row FOR UPDATE, so its RPC must acquire
