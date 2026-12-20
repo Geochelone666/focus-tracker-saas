@@ -259,6 +259,40 @@ const mutateDef=sql("select pg_get_functiondef('public.mutate_schedule(uuid,time
 assert.ok(mutateDef.indexOf('pg_advisory_xact_lock')<mutateDef.indexOf('for update'),'mutate_schedule must acquire owner lock before its first row lock');
 console.log('PostgreSQL reverse-order lock regression: advisory wait observed before tuple lock; direct writer committed; mutate_schedule lock order verified');
 
+async function assertStatementGate(table,statement,tag){
+ const holder=spawn('psql',args,{env:{...env,PGAPPNAME:'focus_'+tag+'_holder'},stdio:['pipe','pipe','pipe']});
+ let holderOut='',holderErr='';
+ holder.stdout.on('data',d=>holderOut+=d);holder.stderr.on('data',d=>holderErr+=d);
+ holder.stdin.write('begin;\n'+authSql+
+  "select pg_advisory_xact_lock(pg_catalog.hashtextextended('"+owner+"'::text,1029));\nselect 'GATE_HELD';\n");
+ await until(()=>holderOut.includes('GATE_HELD'));
+ const writer=spawn('psql',args,{env:{...env,PGAPPNAME:'focus_'+tag+'_writer'},stdio:['pipe','pipe','pipe']});
+ let writerOut='',writerErr='',writerExit=null;
+ writer.stdout.on('data',d=>writerOut+=d);writer.stderr.on('data',d=>writerErr+=d);
+ writer.on('exit',code=>writerExit=code);
+ writer.stdin.end('begin;\n'+authSql+statement+'\ncommit;\n');
+ let waiting=false,tupleLocks=0;const deadline=Date.now()+8000;
+ while(Date.now()<deadline&&!waiting&&writerExit===null){
+  waiting=Number(sql("select count(*) from pg_stat_activity where application_name='focus_"+tag+"_writer' and wait_event_type='Lock' and wait_event='advisory';"))>0;
+  tupleLocks=Number(sql("select count(*) from pg_locks l join pg_stat_activity a on a.pid=l.pid join pg_class c on c.oid=l.relation where a.application_name='focus_"+tag+"_writer' and c.relname='"+table+"' and l.locktype='tuple' and l.granted;"));
+  if(!waiting)await new Promise(r=>setTimeout(r,100));
+ }
+ assert.equal(waiting,true,table+' direct DML must wait at statement-level owner gate');
+ assert.equal(tupleLocks,0,table+' writer must not acquire tuple locks before owner gate');
+ holder.stdin.end('commit;\n');
+ await until(()=>writerExit!==null);
+ assert.equal(holderErr,'');assert.equal(writerErr,'');assert.equal(writerExit,0,table+' writer must commit after owner lock release');
+}
+await assertStatementGate('focus_sessions',
+ "insert into public.focus_sessions(id,user_id,schedule_id,started_at) values('f3566666-6666-4666-8666-666666666666','"+owner+"','"+selected+"',clock_timestamp());",
+ 'focus_insert');
+sql("delete from public.focus_sessions where id='f3566666-6666-4666-8666-666666666666';");
+await assertStatementGate('calendar_task_locks',
+ "insert into public.calendar_task_locks(schedule_id,user_id,created_at) values('"+selected+"','"+owner+"',clock_timestamp());",
+ 'task_lock_insert');
+sql("delete from public.calendar_task_locks where schedule_id='"+selected+"' and user_id='"+owner+"';");
+console.log('PostgreSQL statement owner-gate regressions: focus-session INSERT and task-lock INSERT both wait before tuple locks and commit after owner lock release');
+
 // Remove newer entrypoints before the original B03-only rollback rehearsal.
 sql('drop trigger calendar_receipt_work_hours on public.calendar_plan_receipts; drop function public.guard_calendar_receipt_work_hours(); drop function public.stage_calendar_preview(jsonb,jsonb,bigint,text,jsonb); drop function public.set_calendar_task_lock(uuid,timestamptz,timestamptz,boolean); drop function public.stage_calendar_preview(jsonb,jsonb,bigint,text); drop function public.calendar_preview_snapshot();');
 const beforeRollback=sql("select coalesce(jsonb_agg(jsonb_build_object('id',id,'user_id',user_id,'scheduled_time',scheduled_time) order by id),'[]'::jsonb)::text from public.schedules;");

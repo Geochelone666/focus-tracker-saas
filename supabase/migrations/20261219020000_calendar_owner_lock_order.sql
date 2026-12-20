@@ -18,6 +18,16 @@ drop trigger if exists calendar_schedule_statement_write_gate on public.schedule
 create trigger calendar_schedule_statement_write_gate
   before insert or update or delete on public.schedules
   for each statement execute function public.calendar_owner_statement_write_gate();
+
+drop trigger if exists calendar_focus_statement_write_gate on public.focus_sessions;
+create trigger calendar_focus_statement_write_gate
+  before insert or update or delete on public.focus_sessions
+  for each statement execute function public.calendar_owner_statement_write_gate();
+
+drop trigger if exists calendar_task_lock_statement_write_gate on public.calendar_task_locks;
+create trigger calendar_task_lock_statement_write_gate
+  before insert or update or delete on public.calendar_task_locks
+  for each statement execute function public.calendar_owner_statement_write_gate();
 revoke all on function public.calendar_owner_statement_write_gate() from public,anon,authenticated;
 
 create or replace function public.mutate_schedule(p_id uuid,p_expected timestamptz,p_patch jsonb,p_future boolean default false,p_revisions jsonb default '{}')
