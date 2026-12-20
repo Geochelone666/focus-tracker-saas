@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 
 const url = process.env.SUPABASE_URL;
@@ -201,6 +201,27 @@ try {
   });
   ok('Anonymous integration API invalid-token response', anonymousRpc.error);
   assert.equal(anonymousRpc.data?.status, 401, 'The anonymous RPC must reject invalid bearer tokens');
+
+  // A valid owner-created, read-scoped ft-token must still work through the sole anonymous RPC.
+  const scopedToken = `ft_${randomUUID().replaceAll('-', '')}${randomUUID().replaceAll('-', '')}`;
+  const tokenHash = createHash('sha256').update(scopedToken).digest('hex');
+  const tokenRow = await ownerA.client.from('integration_tokens').insert({
+    user_id: ownerAId,
+    name: 'Anonymous RPC acceptance',
+    token_hash: tokenHash,
+    scope: 'read',
+    expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+  }).select('id').single();
+  ok('Owner creates read-scoped integration token', tokenRow.error);
+  const scopedRpc = await anonymous.rpc('integration_api', {
+    p_token: scopedToken,
+    p_operation: 'list_schedules',
+    p_data: {},
+  });
+  ok('Anonymous integration API valid-token response', scopedRpc.error);
+  assert.equal(scopedRpc.data?.status, 200, 'A valid read-scoped token must retain anonymous RPC access');
+  assert.ok(Array.isArray(scopedRpc.data?.data), 'Scoped list_schedules must return a task array');
+  assert.ok(scopedRpc.data.data.every(row => !('user_id' in row)), 'Scoped RPC must not expose owner IDs');
 
   const [finalA, finalB] = await Promise.all([
     ownerA.client.from('schedules').select('title').eq('id', scheduleA.id).single(),
