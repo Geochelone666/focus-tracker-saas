@@ -158,6 +158,37 @@ try {
     assert.deepEqual(data, [], `Anonymous role must not read rows from ${table}`);
   }
 
+  // Broad SQL grants are present on legacy tables; RLS must still reject anonymous writes.
+  const anonymousScheduleInsert = await anonymous.from('schedules').insert({
+    user_id: ownerAId,
+    title: 'Anonymous forged schedule',
+    scheduled_date: '2027-06-17',
+    scheduled_time: '12:00:00',
+    estimated_minutes: 20,
+  });
+  assert.equal(anonymousScheduleInsert.error?.code, '42501', 'Anonymous schedule INSERT must be rejected by RLS');
+
+  const anonymousSessionInsert = await anonymous.from('focus_sessions').insert({
+    user_id: ownerAId,
+    schedule_id: scheduleA.id,
+    started_at: new Date().toISOString(),
+  });
+  assert.equal(anonymousSessionInsert.error?.code, '42501', 'Anonymous focus-session INSERT must be rejected by RLS');
+
+  const anonymousUpdate = await anonymous.from('schedules')
+    .update({ title: 'Anonymous cross-owner modification' })
+    .eq('id', scheduleA.id)
+    .select('id');
+  ok('Anonymous schedule UPDATE', anonymousUpdate.error);
+  assert.deepEqual(anonymousUpdate.data, [], 'Anonymous UPDATE must not reach an owner row');
+
+  const anonymousDelete = await anonymous.from('schedules')
+    .delete()
+    .eq('id', scheduleA.id)
+    .select('id');
+  ok('Anonymous schedule DELETE', anonymousDelete.error);
+  assert.deepEqual(anonymousDelete.data, [], 'Anonymous DELETE must not reach an owner row');
+
   // Sensitive tables have no anon SELECT grant; the narrow token RPC is the intended entry point.
   for (const table of ['integration_tokens', 'integration_activity', 'push_devices']) {
     const { error } = await anonymous.from(table).select('*').limit(1);
