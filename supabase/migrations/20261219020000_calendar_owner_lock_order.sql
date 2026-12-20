@@ -126,12 +126,13 @@ $$;
 revoke all on function public.transition_focus(uuid,integer,text,text,uuid) from public,anon;
 grant execute on function public.transition_focus(uuid,integer,text,text,uuid) to authenticated;
 
+
 -- External ft-token writes must participate in the same owner gate as calendar actions.
 create or replace function public.integration_api(p_token text, p_operation text, p_data jsonb default '{}')
-returns jsonb language plpgsql security definer set search_path='' as $
+returns jsonb language plpgsql security definer set search_path='' as $$
 declare t public.integration_tokens%rowtype; s public.schedules%rowtype; result jsonb; lim integer; offst integer; zone text;
 begin
- if p_token is null or p_token !~ '^ft_[a-f0-9]{64} then return jsonb_build_object('status',401,'error','Invalid or expired access key'); end if;
+ if p_token is null or p_token !~ '^ft_[a-f0-9]{64}$' then return jsonb_build_object('status',401,'error','Invalid or expired access key'); end if;
  select * into t from public.integration_tokens where token_hash=encode(sha256(convert_to(p_token,'UTF8')),'hex') for update;
  if not found or t.revoked_at is not null or t.expires_at <= now() then return jsonb_build_object('status',401,'error','Invalid or expired access key'); end if;
  if t.window_start > now()-interval '1 minute' and t.request_count >= 60 then return jsonb_build_object('status',429,'error','Rate limit exceeded. Retry in 60 seconds'); end if;
@@ -213,7 +214,7 @@ begin
  end if;
  return jsonb_build_object('status',200,'data',result);
  exception when others then return jsonb_build_object('status',400,'error','Invalid request. Check field types, dates, and linked project/skill ownership'); end;
-end $;
+end $$;
 revoke all on function public.integration_api(text,text,jsonb) from public, authenticated;
 grant execute on function public.integration_api(text,text,jsonb) to anon;
 
