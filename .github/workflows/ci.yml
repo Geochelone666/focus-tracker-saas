@@ -237,6 +237,8 @@ jobs:
           version: 3.4.0
       - name: Validate isolated local Supabase configuration
         run: supabase config validate
+      - name: Check GoTrue acceptance script syntax
+        run: node --check scripts/supabase-gotrue-owner-acceptance.mjs
       - name: Start disposable Supabase GoTrue and PostgREST stack
         env:
           SUPABASE_ENV: ci
@@ -263,9 +265,7 @@ jobs:
               key, sep, value = line.partition("=")
               if not sep:
                   continue
-              value = value.strip()
-              if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\\"":
-                  value = value[1:-1]
+              value = value.strip().strip('"').strip("'")
               values[key] = value
           mapping = {
               "API_URL": "SUPABASE_URL",
