@@ -293,6 +293,40 @@ await assertStatementGate('calendar_task_locks',
 sql("delete from public.calendar_task_locks where schedule_id='"+selected+"' and user_id='"+owner+"';");
 console.log('PostgreSQL statement owner-gate regressions: focus-session INSERT and task-lock INSERT both wait before tuple locks and commit after owner lock release');
 
+// transition_focus itself takes a focus row FOR UPDATE, so its RPC must acquire
+// the owner advisory gate before that first tuple lock (statement triggers on
+// UPDATE alone would be too late).
+const transitionId='f3599999-9999-4999-8999-999999999999';
+sql("insert into public.focus_sessions(id,user_id,schedule_id,started_at) values('"+transitionId+"','"+owner+"','"+selected+"',clock_timestamp());");
+const focusHolder=spawn('psql',args,{env:{...env,PGAPPNAME:'focus_transition_holder'},stdio:['pipe','pipe','pipe']});
+let focusHolderOut='',focusHolderErr='';
+focusHolder.stdout.on('data',d=>focusHolderOut+=d);focusHolder.stderr.on('data',d=>focusHolderErr+=d);
+focusHolder.stdin.write('begin;\n'+authSql+
+ "select pg_advisory_xact_lock(pg_catalog.hashtextextended('"+owner+"'::text,1029));\nselect 'FOCUS_GATE_HELD';\n");
+await until(()=>focusHolderOut.includes('FOCUS_GATE_HELD'));
+const transitionWriter=spawn('psql',args,{env:{...env,PGAPPNAME:'focus_transition_writer'},stdio:['pipe','pipe','pipe']});
+let transitionOut='',transitionErr='',transitionExit=null;
+transitionWriter.stdout.on('data',d=>transitionOut+=d);transitionWriter.stderr.on('data',d=>transitionErr+=d);
+transitionWriter.on('exit',code=>transitionExit=code);
+transitionWriter.stdin.end('begin;\n'+authSql+
+ "select public.transition_focus('"+transitionId+"',0,'pause');\ncommit;\n");
+let focusWaiting=false,focusTupleLocks=0;const focusDeadline=Date.now()+8000;
+while(Date.now()<focusDeadline&&!focusWaiting&&transitionExit===null){
+ focusWaiting=Number(sql("select count(*) from pg_stat_activity where application_name='focus_transition_writer' and wait_event_type='Lock' and wait_event='advisory';"))>0;
+ focusTupleLocks=Number(sql("select count(*) from pg_locks l join pg_stat_activity a on a.pid=l.pid join pg_class c on c.oid=l.relation where a.application_name='focus_transition_writer' and c.relname='focus_sessions' and l.locktype='tuple' and l.granted;"));
+ if(!focusWaiting)await new Promise(r=>setTimeout(r,100));
+}
+assert.equal(focusWaiting,true,'transition_focus must wait on owner advisory gate before row lock');
+assert.equal(focusTupleLocks,0,'transition_focus must not hold focus tuple lock while waiting');
+focusHolder.stdin.end('commit;\n');
+await until(()=>transitionExit!==null);
+assert.equal(focusHolderErr,'');assert.equal(transitionErr,'');assert.equal(transitionExit,0);
+assert.equal(sql("select focus_status from public.focus_sessions where id='"+transitionId+"';"),'paused');
+assert.ok(sql("select pg_get_functiondef('public.transition_focus(uuid,integer,text,text,uuid)'::regprocedure);").indexOf('pg_advisory_xact_lock')<
+ sql("select pg_get_functiondef('public.transition_focus(uuid,integer,text,text,uuid)'::regprocedure);").indexOf('for update'));
+sql("delete from public.focus_sessions where id='"+transitionId+"';");
+console.log('PostgreSQL focus transition regression: owner gate precedes focus tuple lock and transition commits after release');
+
 // Trusted service-role maintenance has no single auth.uid(). It must not take
 // per-row owner locks after acquiring tuple locks in a multi-owner statement.
 sql("set role service_role;\n"+

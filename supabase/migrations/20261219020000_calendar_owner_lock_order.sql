@@ -92,4 +92,37 @@ declare original public.schedules%rowtype; item public.schedules%rowtype; change
 end $$;
 revoke all on function public.mutate_schedule(uuid,timestamptz,jsonb,boolean,jsonb) from public,anon;
 grant execute on function public.mutate_schedule(uuid,timestamptz,jsonb,boolean,jsonb) to authenticated;
+
+-- transition_focus also takes a row lock before its UPDATE triggers fire.
+-- Acquire the owner gate first so focus transitions share the confirmation order.
+create or replace function public.transition_focus(
+  p_id uuid,p_revision integer,p_action text,p_note text default null,p_skill uuid default null
+) returns public.focus_sessions language plpgsql security invoker set search_path='' as $
+declare
+  session public.focus_sessions%rowtype;
+  desired text;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  desired:=case p_action when 'pause' then 'paused' when 'resume' then 'running'
+    when 'complete' then 'completed' when 'abandon' then 'abandoned' end;
+  if desired is null or (p_note is not null and char_length(p_note)>200) then
+    raise exception 'Invalid focus request';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(auth.uid()::text,1029));
+  select * into session from public.focus_sessions
+    where id=p_id and user_id=auth.uid() for update;
+  if not found then raise exception 'Session not found'; end if;
+  if session.focus_status=desired then return session; end if;
+  if session.ended_at is not null or session.focus_revision<>p_revision or p_revision is null then
+    raise exception 'Session changed on another device. Refresh before trying again.' using errcode='40001';
+  end if;
+  update public.focus_sessions set focus_status=desired,
+    note=case when desired='completed' then nullif(btrim(p_note),'') else note end,
+    skill_id=case when desired='completed' then coalesce(p_skill,skill_id) else skill_id end
+    where id=p_id and user_id=auth.uid() returning * into session;
+  return session;
+end;
+$;
+revoke all on function public.transition_focus(uuid,integer,text,text,uuid) from public,anon;
+grant execute on function public.transition_focus(uuid,integer,text,text,uuid) to authenticated;
 commit;
