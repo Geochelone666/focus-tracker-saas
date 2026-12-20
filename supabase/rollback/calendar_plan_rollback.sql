@@ -3,6 +3,10 @@
 -- focus history, profiles, or F2-B02's apply_schedule_batch RPC.
 -- Production use requires a separately approved data-retention/backup plan.
 begin;
+drop trigger calendar_task_lock_statement_write_gate on public.calendar_task_locks;
+drop trigger calendar_focus_statement_write_gate on public.focus_sessions;
+drop trigger calendar_schedule_statement_write_gate on public.schedules;
+drop function public.calendar_owner_statement_write_gate();
 drop trigger calendar_schedule_write_gate on public.schedules;
 drop trigger calendar_focus_write_gate on public.focus_sessions;
 drop trigger calendar_task_lock_write_gate on public.calendar_task_locks;
