@@ -78,14 +78,18 @@ export function TimeBlockCalendar({tasks,date,view,zone,executionRecovery=false,
       {Array.from({length:24},(_,h)=><div key={h} className="pointer-events-none absolute w-full border-t border-slate-100" style={{top:h*48}}/>)}
       {layout.segments.map(({task,interval,top,height,lane,continued,carries})=>{
        const conflicts=conflictingTasks(task,live,zone),lanes=layout.lanes;
-       return <article key={task.id} draggable={ready&&!task.is_done} onDragStart={event=>drag(event,task.id)} className={`absolute overflow-hidden rounded border p-1 text-xs ${task.is_done?'border-slate-300 bg-slate-100':'border-blue-400 bg-blue-50'}`}
+       // A 60-minute block is only 48px tall at this timeline scale. Keep its
+       // title and time legible; the title opens the full keyboard/touch editor.
+       // The drag-resize affordance is reserved for blocks tall enough to hold it.
+       const compact=height*.8<64;
+       return <article key={task.id} data-compact={compact?"true":"false"} draggable={ready&&!task.is_done} onDragStart={event=>drag(event,task.id)} className={`absolute overflow-hidden rounded border p-1 text-xs ${task.is_done?'border-slate-300 bg-slate-100':'border-blue-400 bg-blue-50'}`}
         style={{top:top*.8,height:Math.max(32,height*.8),left:`${lane*100/lanes}%`,width:`${100/lanes}%`}}>
-        <button onClick={()=>setSelected(task.id)} className="w-full break-words text-left font-semibold underline">{task.title}</button>
-        <p>{continued ? "Continued · " : ""}{task.scheduled_time?.slice(0,5)}–{interval?timestampLabel(interval.end,zone):'?'} · {task.estimated_minutes??'?'}m{carries ? " · continues tomorrow" : ""}</p>
-        {conflicts.length>0&&<p role="status" className="text-amber-900">Overlaps {conflicts.length} task(s)</p>}
-        {interval?.ambiguous&&<p>Repeated time: standard occurrence</p>}
-        {!interval&&<p className="text-amber-900">Check time / duration</p>}
-        {!task.is_done&&<button draggable={ready} onDragStart={event=>{event.stopPropagation();drag(event,task.id,'resize');}} onClick={()=>setSelected(task.id)} aria-label={`Resize ${task.title}`} className="absolute bottom-0 left-0 w-full cursor-ns-resize border-t bg-blue-50 text-left">Resize / edit</button>}
+        <button onClick={()=>setSelected(task.id)} className="block w-full min-w-0 truncate whitespace-nowrap text-left font-semibold underline">{task.title}</button>
+        <p className="truncate whitespace-nowrap">{continued ? "Continued · " : ""}{task.scheduled_time?.slice(0,5)}–{interval?timestampLabel(interval.end,zone):'?'} · {task.estimated_minutes??'?'}m{carries ? " · continues tomorrow" : ""}</p>
+        {!compact&&conflicts.length>0&&<p role="status" className="text-amber-900">Overlaps {conflicts.length} task(s)</p>}
+        {!compact&&interval?.ambiguous&&<p>Repeated time: standard occurrence</p>}
+        {!compact&&!interval&&<p className="text-amber-900">Check time / duration</p>}
+        {!compact&&!task.is_done&&<button draggable={ready} onDragStart={event=>{event.stopPropagation();drag(event,task.id,'resize');}} onClick={()=>setSelected(task.id)} aria-label={`Resize ${task.title}`} className="absolute bottom-0 left-0 w-full cursor-ns-resize border-t bg-blue-50 text-left">Resize / edit</button>}
        </article>;
       })}
      </div>
