@@ -319,7 +319,30 @@ try {
   assert.ok(await a.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),'Mobile week overflow');
   await mkdir('test-artifacts',{recursive:true});
   await a.screenshot({path:'test-artifacts/f2-f02-calendar-mobile-390.png',fullPage:true});
+
+  // Desktop week acceptance: fit at 1280px; retain keyboard-reachable overflow below xl.
   await a.setViewportSize({width:1280,height:900});
+  const weekViewport=a.getByRole('region',{name:'Seven-day timeline'});
+  const wideMetrics=await weekViewport.evaluate(el=>({clientWidth:el.clientWidth,scrollWidth:el.scrollWidth}));
+  assert.ok(wideMetrics.scrollWidth<=wideMetrics.clientWidth+1, `1280px week should fit without horizontal clipping: ${JSON.stringify(wideMetrics)}`);
+  const lastDay=weekViewport.locator('h3').last();
+  const lastDayBox=await lastDay.boundingBox(),viewportBox=await weekViewport.boundingBox();
+  assert.ok(lastDayBox&&viewportBox&&lastDayBox.x+lastDayBox.width<=viewportBox.x+viewportBox.width+1,'Final day header must be fully visible at 1280px');
+
+  await a.setViewportSize({width:1024,height:900});
+  const narrowMetrics=await weekViewport.evaluate(el=>({clientWidth:el.clientWidth,scrollWidth:el.scrollWidth}));
+  assert.ok(narrowMetrics.scrollWidth>narrowMetrics.clientWidth,'Narrow desktop should expose intentional horizontal scrolling');
+  await weekViewport.focus();
+  await a.keyboard.press('End');
+  assert.ok(await weekViewport.evaluate(el=>el.scrollLeft>0),'Keyboard End must scroll the week timeline to later days');
+
+  await a.setViewportSize({width:1280,height:900});
+  await weekViewport.evaluate(el=>{el.scrollLeft=0;});
+  const compactCard=a.locator('article').filter({has:a.getByRole('button',{name:'Calendar captured task',exact:true})});
+  assert.equal(await compactCard.getAttribute('data-compact'),'true','60-minute block must use compact layout');
+  assert.ok(await compactCard.getByRole('button',{name:'Calendar captured task',exact:true}).isVisible(),'Compact block title must remain visible and editable');
+  assert.ok(await compactCard.locator('p').first().evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Compact block time must not overflow');
+  assert.equal(await compactCard.getByRole('button',{name:/Resize/}).count(),0,'Compact block must not overlay title/time with resize affordance');
   await a.screenshot({path:'test-artifacts/f2-f02-calendar-desktop-1280.png',fullPage:true});
   await a.setViewportSize({width:390,height:844});
   await a.screenshot({path:'/tmp/focus-v1-calendar-390.png',fullPage:true});
