@@ -338,6 +338,11 @@ try {
 
   await a.setViewportSize({width:1280,height:900});
   await weekViewport.evaluate(el=>{el.scrollLeft=0;});
+  const compactCard=a.locator('article').filter({has:a.getByRole('button',{name:'Calendar captured task',exact:true})});
+  assert.equal(await compactCard.getAttribute('data-compact'),'true','60-minute block must use compact layout');
+  assert.ok(await compactCard.getByRole('button',{name:'Calendar captured task',exact:true}).isVisible(),'Compact block title must remain visible and editable');
+  assert.ok(await compactCard.locator('p').first().evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Compact block time must not overflow');
+  assert.equal(await compactCard.getByRole('button',{name:/Resize/}).count(),0,'Compact block must not overlay title/time with resize affordance');
   await a.screenshot({path:'test-artifacts/f2-f02-calendar-desktop-1280.png',fullPage:true});
   await a.setViewportSize({width:390,height:844});
   await a.screenshot({path:'/tmp/focus-v1-calendar-390.png',fullPage:true});
