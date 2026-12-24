@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const migrationsDir = path.join(process.cwd(), "supabase/migrations");
 const sqlTestsDir = path.join(process.cwd(), "supabase/tests");
@@ -16,24 +16,33 @@ async function migrationFiles() {
 /** Minimal stand-in for the Supabase auth schema and default grants. */
 async function freshDatabase(includeFocus = true) {
   const db = new PGlite();
-  await db.exec(`
-    create role anon; create role authenticated; create role service_role bypassrls;
-    create schema auth;
-    create table auth.users (id uuid primary key, email text);
-    create function auth.uid() returns uuid language sql stable as
-      $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-    grant usage on schema auth, public to anon, authenticated, service_role;
-    grant execute on function auth.uid() to anon, authenticated;
-    alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
-    alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
-  `);
-  for (const file of await migrationFiles()) {
-    if (!includeFocus && file === "20261025000000_focus_state.sql") break;
-    const sql = await readFile(path.join(migrationsDir, file), "utf8");
-    // PGlite ships without pgcrypto; gen_random_uuid() is built into PostgreSQL 13+.
-    await db.exec(sql.replace(/create extension if not exists pgcrypto;/i, ""));
+  try {
+    await db.exec(`
+      create role anon; create role authenticated; create role service_role bypassrls;
+      create schema auth;
+      create table auth.users (id uuid primary key, email text);
+      create function auth.uid() returns uuid language sql stable as
+        $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+      grant usage on schema auth, public to anon, authenticated, service_role;
+      grant execute on function auth.uid() to anon, authenticated;
+      alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+      alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
+    `);
+    for (const file of await migrationFiles()) {
+      if (!includeFocus && file === "20261025000000_focus_state.sql") break;
+      const sql = await readFile(path.join(migrationsDir, file), "utf8");
+      // PGlite ships without pgcrypto; gen_random_uuid() is built into PostgreSQL 13+.
+      await db.exec(sql.replace(/create extension if not exists pgcrypto;/i, ""));
+    }
+    await db.query("insert into auth.users(id, email) values ($1, 'owner@example.invalid'), ($2, 'other@example.invalid')", [owner, other]);
+  } catch (error) {
+    try {
+      await db.close();
+    } catch {
+      // Cleanup must not replace the initialization error.
+    }
+    throw error;
   }
-  await db.query("insert into auth.users(id, email) values ($1, 'owner@example.invalid'), ($2, 'other@example.invalid')", [owner, other]);
   return db;
 }
 
@@ -51,6 +60,56 @@ async function asUser<T>(user: string, fn: () => Promise<T>) {
     await db!.exec(`reset role; select set_config('request.jwt.claim.sub', '', false);`);
   }
 }
+
+describe("freshDatabase cleanup", () => {
+  it.each([
+    ["auth schema", false],
+    ["migration", false],
+    ["seed users", false],
+    ["migration", true],
+  ] as const)("closes after %s fails (close rejects: %s)", async (stage, closeRejects) => {
+    const error = new Error("injected initialization failure");
+    const originalExec = PGlite.prototype.exec;
+    const originalClose = PGlite.prototype.close;
+    const exec = vi.spyOn(PGlite.prototype, "exec");
+    const close = vi.spyOn(PGlite.prototype, "close");
+    if (closeRejects) {
+      close.mockImplementationOnce(async function (this: PGlite) {
+        await originalClose.call(this);
+        throw new Error("injected cleanup failure");
+      });
+    }
+    if (stage === "seed users") {
+      vi.spyOn(PGlite.prototype, "query").mockRejectedValueOnce(error);
+    } else {
+      if (stage === "migration") exec.mockImplementationOnce(originalExec);
+      exec.mockRejectedValueOnce(error);
+    }
+    try {
+      await expect(freshDatabase()).rejects.toBe(error);
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(close.mock.contexts[0]).toBe(exec.mock.contexts[0]);
+    } finally {
+      const instance = exec.mock.contexts[0] as PGlite | undefined;
+      vi.restoreAllMocks();
+      // Also release the instance when checking this test against the old helper.
+      if (instance && !instance.closed) await instance.close();
+    }
+  }, 20_000);
+
+  it("returns an open, usable database after successful initialization", async () => {
+    const close = vi.spyOn(PGlite.prototype, "close");
+    try {
+      db = await freshDatabase();
+      expect(close).not.toHaveBeenCalled();
+      expect(db.closed).toBe(false);
+      const result = await db.query<{ id: string }>("select id from auth.users order by id");
+      expect(result.rows.map((row) => row.id)).toEqual([owner, other]);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+});
 
 describe("supabase migrations", () => {
   it("has unique migration versions for Supabase CLI restoration",async()=>{
